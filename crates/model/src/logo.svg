@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 560" width="512" height="560">
+  <style>
+    .parcman-body {
+      animation: bounce 1.1s ease-in-out infinite alternate;
+      transform-origin: 256px 256px;
+    }
+    .jaw-top {
+      animation: chomp-top 0.55s ease-in-out infinite alternate;
+      transform-origin: 256px 256px;
+    }
+    .jaw-bottom {
+      animation: chomp-bottom 0.55s ease-in-out infinite alternate;
+      transform-origin: 256px 256px;
+    }
+    .troll-hair {
+      animation: hair-wobble 1.1s ease-in-out infinite alternate;
+      transform-origin: 235px 115px;
+    }
+    .eye-blink {
+      animation: blink 4s infinite;
+      transform-origin: 0px 0px;
+    }
+    .sparkle {
+      animation: twinkle 1.5s ease-in-out infinite alternate;
+    }
+    .pellet {
+      animation: eat-pellet 1.1s linear infinite;
+    }
+    .arc-ring {
+      animation: pulse-arc 2.4s ease-in-out infinite alternate;
+      transform-origin: 256px 256px;
+    }
+
+    @keyframes bounce {
+      0% { transform: translateY(0px); }
+      100% { transform: translateY(-6px); }
+    }
+    @keyframes chomp-top {
+      0% { transform: rotate(-2deg); }
+      100% { transform: rotate(-26deg); }
+    }
+    @keyframes chomp-bottom {
+      0% { transform: rotate(2deg); }
+      100% { transform: rotate(26deg); }
+    }
+    @keyframes hair-wobble {
+      0% { transform: rotate(-2deg) scaleY(0.98); }
+      100% { transform: rotate(3deg) scaleY(1.03); }
+    }
+    @keyframes blink {
+      0%, 90%, 100% { transform: scaleY(1); }
+      94% { transform: scaleY(0.08); }
+    }
+    @keyframes twinkle {
+      0% { opacity: 0.75; }
+      100% { opacity: 1; }
+    }
+    @keyframes eat-pellet {
+      0% { transform: translate(470px, 256px) scale(0.4); opacity: 0; }
+      20% { transform: translate(435px, 256px) scale(1); opacity: 1; }
+      85% { transform: translate(315px, 256px) scale(0.95); opacity: 1; }
+      100% { transform: translate(285px, 256px) scale(0.2); opacity: 0; }
+    }
+    @keyframes pulse-arc {
+      0% { transform: scale(1); }
+      100% { transform: scale(1.025); }
+    }
+  </style>
+
+  <g transform="translate(0, 48)">
+    <path class="arc-ring" display="@arc-display@" d="M 405 104 A 210 210 0 1 0 405 408" fill="none" stroke="#00a1e4" stroke-width="26" stroke-linecap="round" />
+
+    <g class="pellet">
+      <circle cx="0" cy="0" r="18" fill="#f5b700" />
+      <path d="M -12 12 A 18 18 0 0 0 12 -12 A 16 16 0 0 1 -12 12 Z" fill="#000000" opacity="0.18" />
+      <circle cx="-5" cy="-5" r="4" fill="#ffffff" opacity="0.55" />
+    </g>
+
+    <g class="parcman-body">
+      <g class="troll-hair">
+        <path d="M 185 130 C 162 95, 165 55, 185 28 C 188 45, 196 52, 202 42 C 202 18, 218 -5, 236 -18 C 234 5, 244 16, 252 6 C 262 -8, 278 -12, 286 5 C 278 24, 286 35, 296 28 C 305 48, 298 88, 275 125 Z" fill="@hair-color@" />
+        <path d="M 205 122 C 195 85, 202 45, 224 12 C 222 35, 230 45, 238 35 C 246 18, 260 15, 265 30 C 256 55, 258 88, 250 118 Z" fill="#ffffff" opacity="0.28" />
+        <path d="M 182 128 Q 230 105 278 122 Q 230 135 182 128 Z" fill="#000000" opacity="0.16" />
+      </g>
+
+      <g class="jaw-bottom">
+        <path d="M 108 263 A 148 148 0 0 0 404 263 Z" fill="#c99500" />
+        <path d="M 108 255 A 148 148 0 0 0 404 255 Z" fill="#f5b700" />
+        <ellipse cx="272" cy="294" rx="17" ry="10.5" fill="#dc0073" opacity="0.55" />
+      </g>
+
+      <g class="jaw-top">
+        <path d="M 108 257 A 148 148 0 0 1 404 257 Z" fill="#f5b700" />
+        <g transform="translate(298, 198)">
+          <g class="eye-blink">
+            <circle cx="0" cy="0" r="30" fill="#F4F6FA" />
+            <circle cx="6" cy="1" r="21" fill="#141824" />
+            <circle class="sparkle" cx="13" cy="-7" r="6.5" fill="#FFFFFF" />
+            <path class="sparkle" d="M -2 7 Q -2 12 -7 12 Q -2 12 -2 17 Q -2 12 3 12 Q -2 12 -2 7 Z" fill="#FFFFFF" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
