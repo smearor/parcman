@@ -27,6 +27,12 @@ pub struct Edge {
 }
 
 impl Edge {
+    /// Whether this corridor is a house door - house edges exist
+    /// only on the door spokes, so kind and door coincide.
+    pub fn is_door(&self) -> bool {
+        self.kind == EdgeKind::House
+    }
+
     /// The node on the other side of `from` - `None` when `from` is
     /// not an endpoint.
     pub fn other(&self, from: NodeId) -> Option<NodeId> {
