@@ -1,0 +1,1099 @@
+//! [`ParcmanEngine`] - the headless game simulation.
+//!
+//! Owns the circular maze graph, the pixel [`Arena`], pacman and
+//! the four ghosts. [`step`](Self::step) advances the world by real
+//! elapsed time, runs the phase machine and returns the
+//! [`GameEvent`]s it produced. The engine is deterministic: the
+//! maze, the frightened ghosts' choices and the release order all
+//! derive from the level's [`MazeSpec::seed`].
+
+use crate::Ghost;
+use crate::Pacman;
+use crate::mover::Mover;
+use crate::pacman::REVERSE_THRESHOLD;
+use crate::snapshot::GhostPose;
+use crate::snapshot::PacmanPose;
+use crate::snapshot::Snapshot;
+use crate::state::DemoStage;
+use crate::state::DemoState;
+use crate::state::Hunt;
+use crate::state::PhaseClock;
+use crate::state::Pickups;
+use crate::state::Run;
+use crate::{EngineError, TravelIntent};
+use parcman_model::EdgeId;
+use parcman_model::EdgeKind;
+use parcman_model::Exit;
+use parcman_model::Fraction;
+use parcman_model::GameConfig;
+use parcman_model::GameEvent;
+use parcman_model::GamePhase;
+use parcman_model::GhostKind;
+use parcman_model::GhostMode;
+use parcman_model::Level;
+use parcman_model::Lives;
+use parcman_model::Maze;
+use parcman_model::MazeRng;
+use parcman_model::MazeSeed;
+use parcman_model::MazeSpec;
+use parcman_model::ModeCycles;
+use parcman_model::NodeId;
+use parcman_model::Score;
+use parcman_model::{Arena, DoorCount};
+use smearor_commons_color::Alpha;
+use smearor_commons_geometry::Distance;
+use smearor_commons_geometry::Pixels;
+use smearor_commons_geometry::Vec2;
+use std::time::Duration;
+use tracing::debug;
+
+/// The largest single step taken - a stalled frame must not tunnel
+/// bodies across corridors.
+const MAX_STEP: Duration = Duration::from_millis(50);
+
+/// The ghosts' staggered release delays inside the house, in
+/// [`GhostKind`] order - Blinky leaves immediately.
+const RELEASE_DELAYS: [Duration; 4] = [
+    Duration::from_millis(0),
+    Duration::from_millis(1200),
+    Duration::from_millis(2800),
+    Duration::from_millis(4500),
+];
+
+/// The touch dead-zone around pacman's center - nearer steer
+/// targets are ignored, so a resting finger does not jitter him.
+const STEER_DEADZONE: f64 = 0.18;
+
+/// How long `Title`/`GameOver` may idle before the intermission
+/// demo takes the stage.
+const INTERMISSION_DELAY: Duration = Duration::from_secs(5);
+
+/// How long pacman waits after his demo spawn before the first
+/// pill appears.
+const DEMO_SPAWN_PAUSE: Duration = Duration::from_millis(500);
+
+/// The headless parcman simulation.
+pub struct ParcmanEngine {
+    /// The run's rules and dimensions.
+    config: GameConfig,
+    /// The surface extent the board is laid out on.
+    area: Vec2<Pixels>,
+    /// The current level's generated labyrinth.
+    maze: Maze,
+    /// The board's pixel layout.
+    arena: Arena,
+    /// Where the run stands - phase, countdowns, anim clock.
+    clock: PhaseClock,
+    /// The run's bookkeeping - score, record, lives, level.
+    run: Run,
+    /// The player.
+    pacman: Pacman,
+    /// The four ghosts, in [`GhostKind`] order.
+    ghosts: Vec<Ghost>,
+    /// The board's edible content.
+    pickups: Pickups,
+    /// The hunters' mood - schedule and frightened window.
+    hunt: Hunt,
+    /// The remaining time of pacman's joy expression - set when he
+    /// gulps a ghost, the renderer reads it as a happy face.
+    pacman_joy: Duration,
+    /// The simulation's revision - bump on every visible change.
+    generation: u64,
+    /// The deterministic generator - frightened ghosts and house
+    /// exits draw from it.
+    rng: MazeRng,
+    /// The intermission attract demo's bookkeeping.
+    demo: DemoState,
+}
+
+impl ParcmanEngine {
+    /// A new engine on `area`: level 1's maze laid out, actors
+    /// parked, phase [`GamePhase::Title`].
+    pub fn new(config: GameConfig, area: Vec2<Pixels>) -> Result<Self, EngineError> {
+        let spec = MazeSpec::for_level(1);
+        let maze = Maze::generate(spec);
+        let arena = Arena::new(area, &maze.spec(), config.field_margin);
+        if arena.corridor().as_f64() < 24.0 {
+            return Err(EngineError::AreaTooSmall(area));
+        }
+        let mut engine = Self {
+            config,
+            area,
+            maze,
+            arena,
+            clock: PhaseClock::new(),
+            run: Run::new(),
+            pacman: Pacman::parked(NodeId::HOUSE),
+            ghosts: Vec::new(),
+            pickups: Pickups::new(0, 0),
+            hunt: Hunt::new(),
+            pacman_joy: Duration::ZERO,
+            generation: 0,
+            rng: MazeRng::new(MazeSeed(spec.seed.0 ^ 0x5bd1e995)),
+            demo: DemoState::new(),
+        };
+        engine.spawn_actors();
+        Ok(engine)
+    }
+
+    /// Re-lays the board on a new surface extent - topology, dots
+    /// and travel progress survive untouched.
+    pub fn resize(&mut self, area: Vec2<Pixels>) {
+        self.area = area;
+        self.arena = Arena::new(area, &self.maze.spec(), self.config.field_margin);
+        self.generation += 1;
+    }
+
+    /// The board's pixel layout.
+    pub fn arena(&self) -> &Arena {
+        &self.arena
+    }
+
+    /// The current labyrinth.
+    pub fn maze(&self) -> &Maze {
+        &self.maze
+    }
+
+    /// The current phase.
+    pub fn phase(&self) -> GamePhase {
+        self.clock.phase
+    }
+
+    /// The simulation's revision - changes on every visible step.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The run's rules.
+    pub fn config(&self) -> &GameConfig {
+        &self.config
+    }
+
+    /// The current score.
+    pub fn score(&self) -> Score {
+        self.run.score
+    }
+
+    /// The best score reached - session and record combined.
+    pub fn high(&self) -> Score {
+        self.run.high
+    }
+
+    /// Pre-seeds the record the session keeps beating - the
+    /// persisted all-time high restored at launch.
+    pub fn seed_high(&mut self, high: Score) {
+        self.run.high = high;
+    }
+
+    /// The lives left.
+    pub fn lives(&self) -> Lives {
+        self.run.lives
+    }
+
+    /// The current level.
+    pub fn level(&self) -> Level {
+        self.run.level
+    }
+
+    /// Pacman's body radius in pixels.
+    pub fn pacman_radius(&self) -> Distance<Pixels> {
+        self.arena.corridor() * self.config.pacman_radius_fraction.clamped().as_f64()
+    }
+
+    /// A ghost's body radius in pixels.
+    pub fn ghost_radius(&self) -> Distance<Pixels> {
+        self.arena.corridor() * self.config.ghost_radius_fraction.clamped().as_f64()
+    }
+
+    /// Applies a changed config (menu sliders) - geometry-agnostic
+    /// fields take effect immediately.
+    pub fn set_config(&mut self, config: GameConfig) {
+        // A changed ghost count applies live: extras retire, new
+        // hunters queue in the house with their release delay.
+        let count = usize::from(config.ghost_count.clamped().0);
+        self.ghosts.truncate(count);
+        while self.ghosts.len() < count {
+            let kind = GhostKind::ALL[self.ghosts.len()];
+            self.ghosts.push(Ghost::in_house(kind, RELEASE_DELAYS[kind.index()]));
+        }
+        let doors_changed = config.ghost_count != self.config.ghost_count;
+        self.config = config;
+        if doors_changed {
+            // The door count is baked into the maze - regenerate
+            // the same seed and carry the eaten dots over; their
+            // ids are stable because only the house edges differ.
+            let eaten = self.pickups.dots_eaten.clone();
+            self.build_level();
+            for (index, flag) in self.pickups.dots_eaten.iter_mut().enumerate() {
+                *flag = eaten.get(index).copied().unwrap_or(false);
+            }
+            self.pickups.dots_left = self.pickups.dots_eaten.iter().filter(|flag| !**flag).count() as u32;
+        }
+        self.generation += 1;
+    }
+
+    /// Applies `f` to the config and re-applies it - the menu's
+    /// `config.ghost_count = n` shorthand.
+    pub fn update_config(&mut self, f: impl FnOnce(&mut GameConfig)) {
+        let mut config = self.config().clone();
+        f(&mut config);
+        self.set_config(config);
+    }
+
+    /// A press on the board - starts the run from `Title`,
+    /// `GameOver` and the `Intermission` demo, ignored while the
+    /// game is live.
+    pub fn press(&mut self) -> Vec<GameEvent> {
+        match self.clock.phase {
+            GamePhase::Title | GamePhase::GameOver | GamePhase::Intermission => self.start_run(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Restarts the run from any phase - the menu card's new-game
+    /// button, deliberately different from [`press`](Self::press).
+    pub fn restart(&mut self) -> Vec<GameEvent> {
+        self.start_run()
+    }
+
+    /// Points pacman's nose at `direction` - the arcade stick: kept
+    /// until the next steer. The categorical intent is derived now,
+    /// so a ring course stays a ring course on every junction.
+    pub fn steer(&mut self, direction: Vec2<Pixels>) {
+        let magnitude = direction.magnitude_f64();
+        if magnitude > 1e-3 {
+            let direction = direction / magnitude;
+            self.pacman.desired = Some(direction);
+            let position = self.pacman.position(&self.arena, &self.maze);
+            self.pacman.intent = Some(TravelIntent::of(direction, position, self.arena.center()));
+        }
+    }
+
+    /// Steers pacman towards a board point - the touch gesture: the
+    /// finger leads, the corridors follow.
+    pub fn steer_toward(&mut self, point: Vec2<Pixels>) {
+        let delta = point - self.pacman.position(&self.arena, &self.maze);
+        if delta.magnitude_f64() > self.arena.corridor().as_f64() * STEER_DEADZONE {
+            self.steer(delta);
+        }
+    }
+
+    /// Advances the simulation by `dt` (clamped to [`MAX_STEP`]) and
+    /// drains the produced events.
+    pub fn step(&mut self, dt: Duration) -> Vec<GameEvent> {
+        let dt = dt.min(MAX_STEP);
+        self.clock.elapsed += dt;
+        self.generation += 1;
+        let mut events = Vec::new();
+        match self.clock.phase {
+            GamePhase::Title | GamePhase::GameOver => {
+                // The idle clock: five quiet seconds hand the stage
+                // to the intermission demo.
+                self.demo.idle += dt;
+                if self.demo.idle >= INTERMISSION_DELAY {
+                    self.start_intermission();
+                }
+            }
+            GamePhase::Intermission => self.intermission(dt),
+            GamePhase::Ready => {
+                if self.countdown(dt) {
+                    self.clock.phase = GamePhase::Playing;
+                }
+            }
+            GamePhase::Dying => {
+                if self.countdown(dt) {
+                    if self.run.lives.alive() {
+                        self.spawn_actors();
+                        self.enter(GamePhase::Ready, self.config.ready_pause);
+                        events.push(GameEvent::Readied);
+                    } else {
+                        self.clock.phase = GamePhase::GameOver;
+                        events.push(GameEvent::GameOver { score: self.run.score });
+                    }
+                }
+            }
+            GamePhase::Cleared => {
+                if self.countdown(dt) {
+                    self.next_level();
+                    self.enter(GamePhase::Ready, self.config.ready_pause);
+                    events.push(GameEvent::Readied);
+                }
+            }
+            GamePhase::Playing => self.play(dt, &mut events),
+        }
+        events
+    }
+
+    /// The frozen render state of this tick.
+    pub fn snapshot(&self) -> Snapshot {
+        let ghosts = self
+            .ghosts
+            .iter()
+            .map(|ghost| GhostPose {
+                kind: ghost.kind,
+                position: ghost.position(&self.arena, &self.maze),
+                heading: ghost.mover.tangent(&self.arena, &self.maze).direction(),
+                mode: self.effective_mode(ghost),
+                radius: self.ghost_radius(),
+                frightened_left: self.hunt.frightened,
+                in_house: !ghost.released && ghost.mode != GhostMode::Eaten,
+                alpha: self.portal_alpha(&ghost.mover),
+            })
+            .collect();
+        // The uneaten dots as a bitmask - the renderer folds them
+        // into a single path.
+        let mut dot_mask = vec![0u64; self.pickups.dots_eaten.len().div_ceil(64)];
+        for (index, eaten) in self.pickups.dots_eaten.iter().enumerate() {
+            if !eaten {
+                dot_mask[index / 64] |= 1u64 << (index % 64);
+            }
+        }
+        Snapshot {
+            phase: self.clock.phase,
+            phase_progress: Fraction::new(1.0 - self.clock.left.as_secs_f64() / self.clock.total.as_secs_f64().max(f64::EPSILON)),
+            anim: self.clock.elapsed,
+            pacman: PacmanPose {
+                position: self.pacman.position(&self.arena, &self.maze),
+                heading: self.pacman.heading(&self.arena, &self.maze),
+                mouth: self.pacman.mouth(),
+                radius: self.pacman_radius(),
+                alive: self.pacman.alive,
+                alpha: self.portal_alpha(&self.pacman.mover),
+                joy: Fraction::new((self.pacman_joy.as_secs_f64() / 0.9).clamp(0.0, 1.0)),
+            },
+            ghosts,
+            score: self.run.score,
+            high: self.run.high,
+            lives: self.run.lives,
+            level: self.run.level,
+            dots_left: self.pickups.dots_left,
+            dot_mask,
+            energizers: self
+                .maze
+                .energizers()
+                .iter()
+                .enumerate()
+                .map(|(index, &node)| (node, !self.pickups.energizers_eaten.get(index).copied().unwrap_or(true)))
+                .collect(),
+            demo_pill: self.demo.pill.map(|node| self.arena.node_position(self.maze.node(node))),
+            demo_score: self.demo.score,
+        }
+    }
+
+    /// The portal transit fade - dips to transparent at the
+    /// teleport's midpoint, opaque on every other edge.
+    fn portal_alpha(&self, mover: &Mover) -> Alpha {
+        match mover.edge {
+            Some(edge) if self.maze.edge(edge).kind == EdgeKind::Portal => Alpha::new((mover.progress.as_f64() - 0.5).abs() * 2.0),
+            _ => Alpha::OPAQUE,
+        }
+    }
+
+    /// A fresh run: score, lives, level 1's maze and parked actors.
+    /// `spawn_actors` keeps the board's current layout.
+    fn start_run(&mut self) -> Vec<GameEvent> {
+        self.demo.idle = Duration::ZERO;
+        self.demo.pill = None;
+        self.run.level = Level::ONE;
+        self.run.score = Score::ZERO;
+        self.run.lives = self.config.lives;
+        self.run.extra_life_given = false;
+        self.build_level();
+        self.spawn_actors();
+        self.enter(GamePhase::Ready, self.config.ready_pause);
+        vec![GameEvent::RunRestarted, GameEvent::Readied]
+    }
+
+    /// The next level's maze - same shape rules, new seed.
+    fn next_level(&mut self) {
+        self.run.level = self.run.level.next();
+        self.build_level();
+        self.spawn_actors();
+    }
+
+    /// Regenerates the board for the current level and re-deals the
+    /// dots and energizers.
+    fn build_level(&mut self) {
+        let mut spec = MazeSpec::for_level(self.run.level.0);
+        // The house gets at most as many doors as there are hunters.
+        spec.doors = DoorCount(self.config.ghost_count.clamped().0);
+        self.maze = Maze::generate(spec);
+        self.arena = Arena::new(self.area, &spec, self.config.field_margin);
+        self.pickups.dots_eaten = vec![false; self.maze.dots().len()];
+        self.pickups.dots_left = self.maze.dots().len() as u32;
+        self.pickups.energizers_eaten = vec![false; self.maze.energizers().len()];
+        self.rng = MazeRng::new(MazeSeed(spec.seed.0 ^ 0x5bd1e995));
+        self.hunt.scatter = true;
+        self.hunt.left = self.config.scatter_duration;
+        self.hunt.cycle = ModeCycles::default();
+        self.hunt.frightened = Duration::ZERO;
+        self.hunt.chain = 1;
+    }
+
+    /// Parks pacman on his spawn and the ghosts in the house with
+    /// their staggered release delays - pacman's initial steer
+    /// follows the spawn ring, so the first press already runs him.
+    fn spawn_actors(&mut self) {
+        let spawn = self.maze.pacman_spawn();
+        self.pacman = Pacman::parked(spawn);
+        self.pacman_joy = Duration::ZERO;
+        self.pacman.desired = self
+            .maze
+            .exits(spawn, true, true)
+            .find(|exit| self.maze.edge(exit.edge).kind == EdgeKind::Arc)
+            .or_else(|| self.maze.exits(spawn, true, true).next())
+            .map(|exit| self.arena.edge_tangent(&self.maze, exit.edge, Fraction::ZERO, exit.to));
+        // The spawn steer is an orbit - derive the same intent so
+        // the first press already runs him ring-true.
+        if let Some(desired) = self.pacman.desired {
+            self.pacman.intent = Some(TravelIntent::of(desired, self.arena.node_position(self.maze.node(spawn)), self.arena.center()));
+        }
+        let count = usize::from(self.config.ghost_count.clamped().0);
+        self.ghosts = GhostKind::ALL
+            .iter()
+            .take(count)
+            .map(|kind| Ghost::in_house(*kind, RELEASE_DELAYS[kind.index()]))
+            .collect();
+    }
+
+    /// Enters a timed phase.
+    fn enter(&mut self, phase: GamePhase, duration: Duration) {
+        self.clock.phase = phase;
+        self.clock.left = duration;
+        self.clock.total = duration.max(Duration::from_millis(1));
+    }
+
+    /// Counts the phase timer down - `true` when it expires.
+    fn countdown(&mut self, dt: Duration) -> bool {
+        self.clock.left = self.clock.left.saturating_sub(dt);
+        self.clock.left.is_zero()
+    }
+
+    /// The live-play step: clocks, movement, eating, collisions.
+    fn play(&mut self, dt: Duration, events: &mut Vec<GameEvent>) {
+        // The scatter/chase schedule and the frightened timer.
+        if self.hunt.cycle < self.config.mode_cycles {
+            self.hunt.left = self.hunt.left.saturating_sub(dt);
+            if self.hunt.left.is_zero() {
+                self.hunt.scatter = !self.hunt.scatter;
+                if self.hunt.scatter {
+                    self.hunt.cycle.0 += 1;
+                }
+                self.hunt.left = if self.hunt.scatter {
+                    self.config.scatter_duration
+                } else {
+                    self.config.chase_duration
+                };
+            }
+        }
+        self.pacman_joy = self.pacman_joy.saturating_sub(dt);
+        if !self.hunt.frightened.is_zero() {
+            self.hunt.frightened = self.hunt.frightened.saturating_sub(dt);
+            if self.hunt.frightened.is_zero() {
+                self.hunt.chain = 1;
+                let mode = self.global_mode();
+                for ghost in &mut self.ghosts {
+                    if ghost.mode == GhostMode::Frightened {
+                        ghost.mode = mode;
+                    }
+                }
+            }
+        }
+        self.move_pacman(dt);
+        let blinky_pos = self.ghosts[GhostKind::Blinky.index()].position(&self.arena, &self.maze);
+        for index in 0..self.ghosts.len() {
+            // Move the ghost out: the helpers borrow the engine, so
+            // a placeholder holds its slot meanwhile.
+            let mut ghost = std::mem::replace(&mut self.ghosts[index], Ghost::in_house(GhostKind::Blinky, Duration::ZERO));
+            self.move_ghost(&mut ghost, dt, blinky_pos);
+            self.ghosts[index] = ghost;
+        }
+        self.eat(events);
+        self.collide(events);
+        if self.clock.phase == GamePhase::Playing && self.pickups.dots_left == 0 {
+            events.push(GameEvent::LevelCleared { level: self.run.level.next() });
+            self.enter(GamePhase::Cleared, self.config.cleared_pause);
+        }
+        if self.run.score >= self.config.extra_life_at && !self.run.extra_life_given {
+            self.run.extra_life_given = true;
+            self.run.lives.gain();
+            events.push(GameEvent::ExtraLife { lives: self.run.lives });
+        }
+        self.run.high = self.run.high.max(self.run.score);
+    }
+
+    /// The intermission's entry: the sweep begins - dots vanish one
+    /// by one until the stage is bare.
+    fn start_intermission(&mut self) {
+        self.clock.phase = GamePhase::Intermission;
+        self.demo.idle = Duration::ZERO;
+        self.demo.stage = DemoStage::Sweep;
+        self.demo.left = Duration::ZERO;
+        // One random dot per interval - paced so a full board
+        // clears in about five seconds.
+        self.demo.sweep = Duration::from_secs_f64((5.0 / f64::from(self.pickups.dots_left.max(1))).clamp(0.02, 0.08));
+        self.demo.pill = None;
+        self.demo.score = Score::ZERO;
+        debug!("intermission starts");
+    }
+
+    /// The attract demo's tick: sweep the dots, park pacman, then
+    /// let him chase pill after pill while the ghosts dodge him.
+    fn intermission(&mut self, dt: Duration) {
+        self.pacman_joy = self.pacman_joy.saturating_sub(dt);
+        match self.demo.stage {
+            DemoStage::Sweep => {
+                self.demo.left = self.demo.left.saturating_sub(dt);
+                if !self.demo.left.is_zero() {
+                    return;
+                }
+                self.demo.left = self.demo.sweep;
+                let remaining: Vec<usize> = (0..self.pickups.dots_eaten.len()).filter(|&index| !self.pickups.dots_eaten[index]).collect();
+                if let Some(&index) = remaining.get(self.rng.below(remaining.len())) {
+                    self.pickups.dots_eaten[index] = true;
+                    self.pickups.dots_left -= 1;
+                }
+                if self.pickups.dots_left == 0 {
+                    // The stage is bare: pacman appears at a random
+                    // junction, the hunters respawn in their house.
+                    self.spawn_actors();
+                    let spawn = NodeId(1 + self.rng.below(self.maze.junction_count()) as u32);
+                    self.pacman = Pacman::parked(spawn);
+                    self.demo.stage = DemoStage::Wait;
+                    self.demo.left = DEMO_SPAWN_PAUSE;
+                }
+            }
+            DemoStage::Wait | DemoStage::Hunt => {
+                // The respawned hunters stream out and keep their
+                // distance - pacman gets the right of way.
+                let blinky_pos = self.ghosts[GhostKind::Blinky.index()].position(&self.arena, &self.maze);
+                for index in 0..self.ghosts.len() {
+                    let mut ghost = std::mem::replace(&mut self.ghosts[index], Ghost::in_house(GhostKind::Blinky, Duration::ZERO));
+                    self.move_ghost(&mut ghost, dt, blinky_pos);
+                    self.ghosts[index] = ghost;
+                }
+                match self.demo.stage {
+                    DemoStage::Wait => {
+                        self.demo.left = self.demo.left.saturating_sub(dt);
+                        if self.demo.left.is_zero() {
+                            self.spawn_demo_pill();
+                            self.demo.stage = DemoStage::Hunt;
+                        }
+                    }
+                    DemoStage::Hunt => {
+                        self.demo_pacman_step(dt);
+                        if let Some(pill) = self.demo.pill {
+                            let at = self.arena.node_position(self.maze.node(pill));
+                            let reach = self.pacman_radius().as_f64() * 0.8;
+                            if self.pacman.position(&self.arena, &self.maze).distance_f64(&at) < reach {
+                                self.demo.pill = None;
+                                self.demo.score.add(Score(1));
+                                self.pacman_joy = Duration::from_millis(900);
+                                // A short pause, then the next pill
+                                // appears somewhere else.
+                                self.demo.stage = DemoStage::Wait;
+                                self.demo.left = Duration::from_millis(400 + self.rng.below(500) as u64);
+                            }
+                        }
+                    }
+                    DemoStage::Sweep => {}
+                }
+            }
+        }
+    }
+
+    /// Places the demo pill on a random junction away from pacman.
+    fn spawn_demo_pill(&mut self) {
+        let mut node = NodeId(1 + self.rng.below(self.maze.junction_count()) as u32);
+        if node == self.pacman_node() {
+            node = NodeId(1 + self.rng.below(self.maze.junction_count()) as u32);
+        }
+        self.demo.pill = Some(node);
+    }
+
+    /// The exit toward `target` from `node` - the BFS's first hop
+    /// mapped onto the node's corridors; `exclude` keeps the
+    /// no-reverse rule when another way exists.
+    fn demo_exit(&self, node: NodeId, target: NodeId, exclude: Option<EdgeId>) -> Option<Exit> {
+        let mut exits: Vec<Exit> = self.maze.exits(node, true, true).collect();
+        if exits.len() > 1
+            && let Some(exclude) = exclude
+        {
+            exits.retain(|exit| exit.edge != exclude);
+        }
+        let hop = self.maze.bfs_next(node, target, true, true)?;
+        exits.iter().find(|exit| exit.to == hop).copied().or_else(|| exits.first().copied())
+    }
+
+    /// The demo pacman's step: depart toward the pill, hop to hop;
+    /// a bare board parks him at the next junction.
+    fn demo_pacman_step(&mut self, dt: Duration) {
+        let speed = self.config.effective_pacman_speed().as_f64();
+        if self.pacman.mover.at_node()
+            && let Some(pill) = self.demo.pill
+            && let Some(exit) = self.demo_exit(self.pacman.mover.node, pill, None)
+        {
+            self.pacman.mover = Mover::depart(self.pacman.mover.node, exit.edge, exit.to);
+        }
+        let arrived = self.pacman.mover.advance(&self.maze, &self.arena, speed * dt.as_secs_f64());
+        if let Some(node) = arrived {
+            self.pacman.mover = match self.demo.pill.and_then(|pill| self.demo_exit(node, pill, self.pacman.mover.arrived_via)) {
+                Some(exit) => Mover::depart(node, exit.edge, exit.to),
+                // No pill on the board - pacman stops and waits.
+                None => Mover::parked(node),
+            };
+        }
+        self.pacman.animate(dt);
+    }
+
+    /// The schedule's mode for ghosts that are neither frightened
+    /// nor eaten.
+    fn global_mode(&self) -> GhostMode {
+        if self.hunt.scatter { GhostMode::Scatter } else { GhostMode::Chase }
+    }
+
+    /// Whether the hunters may use the portal edges this level -
+    /// the config's policy resolved against `self.run.level`.
+    fn ghost_portals(&self) -> bool {
+        self.config.ghost_portals.allowed_at(self.run.level.0)
+    }
+
+    /// The level's hunting speed - level 1 hunts at base speed,
+    /// each level adds 6%, capped at 160%.
+    fn level_ghost_factor(&self) -> f64 {
+        (1.0 + 0.06 * f64::from(self.run.level.0.saturating_sub(1))).min(1.6)
+    }
+
+    /// The level's frightened window - level 1 gives the full
+    /// duration, it shrinks 10% per level, floored at 50%.
+    fn level_fright_factor(&self) -> f64 {
+        (1.0 - 0.1 * f64::from(self.run.level.0.saturating_sub(1))).max(0.5)
+    }
+
+    /// The node pacman currently counts as - parked bodies their
+    /// node, travelling ones the node they run towards. The ghosts'
+    /// targeting and the demo's routing both think in nodes.
+    fn pacman_node(&self) -> NodeId {
+        if self.pacman.mover.at_node() {
+            self.pacman.mover.node
+        } else {
+            self.pacman.mover.toward
+        }
+    }
+
+    /// What a ghost effectively does - eaten eyes always return
+    /// home, an active fright overrides the schedule, everything
+    /// else follows the global scatter/chase clock.
+    fn effective_mode(&self, ghost: &Ghost) -> GhostMode {
+        match ghost.mode {
+            GhostMode::Eaten => GhostMode::Eaten,
+            GhostMode::Frightened if self.hunt.frightened > Duration::ZERO => GhostMode::Frightened,
+            _ => self.global_mode(),
+        }
+    }
+
+    /// The best-aligned open exit of `node` for `desired` -
+    /// `exclude` skips an edge (the arrival corridor, for the
+    /// no-reverse rule) unless it is the only way out. Exits worse
+    /// than `min_alignment` are not taken.
+    fn best_exit(&self, node: NodeId, desired: Vec2<Pixels>, exclude: Option<EdgeId>, pacman: bool, min_alignment: f64) -> Option<Exit> {
+        let mut exits: Vec<Exit> = self.maze.exits(node, pacman, pacman || self.ghost_portals()).collect();
+        if exits.len() > 1
+            && let Some(exclude) = exclude
+        {
+            exits.retain(|exit| exit.edge != exclude);
+        }
+        exits
+            .into_iter()
+            .map(|exit| (self.arena.edge_tangent(&self.maze, exit.edge, Fraction::ZERO, exit.to).dot::<f64>(&desired), exit))
+            .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+            .filter(|(alignment, _)| *alignment > min_alignment)
+            .map(|(_, exit)| exit)
+    }
+
+    /// Pacman's step: departures, reversals, node arrivals.
+    fn move_pacman(&mut self, dt: Duration) {
+        let speed = self.config.effective_pacman_speed().as_f64();
+        // A parked pacman departs on the best-matching corridor once
+        // a steer exists - generous alignment keeps him running on a
+        // touch board rather than stalling against a wall.
+        if self.pacman.mover.at_node()
+            && let Some(desired) = self.pacman.desired
+            && let Some(exit) = self.best_exit(self.pacman.mover.node, desired, None, true, -0.5)
+        {
+            self.pacman.mover = Mover::depart(self.pacman.mover.node, exit.edge, exit.to);
+        }
+        // Mid-edge: a strong reverse steer turns him on the spot.
+        if !self.pacman.mover.at_node()
+            && let Some(desired) = self.pacman.desired
+            && self.pacman.mover.tangent(&self.arena, &self.maze).dot::<f64>(&desired) < REVERSE_THRESHOLD
+        {
+            self.pacman.mover.reverse();
+        }
+        let heading = self.pacman.mover.tangent(&self.arena, &self.maze);
+        let arrived = self.pacman.mover.advance(&self.maze, &self.arena, speed * dt.as_secs_f64());
+        if let Some(node) = arrived {
+            // Junction choice: the categorical intent re-derives
+            // its direction at this junction - an orbit keeps
+            // orbiting, a stale world vector cannot drift pacman
+            // off his ring. Arrival edges are fair game: a
+            // deliberate steer back U-turns him. Fallback: straight
+            // on, else park.
+            let node_position = self.arena.node_position(self.maze.node(node));
+            let desired = self
+                .pacman
+                .intent
+                .map(|intent| intent.direction_at(node_position, self.arena.center()))
+                .unwrap_or(heading);
+            self.pacman.mover = match self
+                .best_exit(node, desired, None, true, 0.15)
+                .or_else(|| self.best_exit(node, heading, self.pacman.mover.arrived_via, true, 0.15))
+            {
+                Some(exit) => Mover::depart(node, exit.edge, exit.to),
+                None => Mover::parked(node),
+            };
+        }
+        self.pacman.animate(dt);
+    }
+
+    /// A ghost's step: house release, travel, arrival decisions.
+    fn move_ghost(&mut self, ghost: &mut Ghost, dt: Duration, blinky_pos: Vec2<Pixels>) {
+        if !ghost.released {
+            ghost.release_left = ghost.release_left.saturating_sub(dt);
+            if !ghost.release_left.is_zero() {
+                return;
+            }
+            ghost.released = true;
+        }
+        if ghost.mover.at_node()
+            && let Some(exit) = self.ghost_departure(ghost, blinky_pos)
+        {
+            ghost.mover = Mover::depart(ghost.mover.node, exit.edge, exit.to);
+        }
+        let speed = match self.effective_mode(ghost) {
+            GhostMode::Frightened => self.config.frightened_speed.as_f64(),
+            GhostMode::Eaten => self.config.eaten_speed.as_f64(),
+            _ => self.config.effective_ghost_speed().as_f64() * self.level_ghost_factor(),
+        };
+        let arrived = ghost.mover.advance(&self.maze, &self.arena, speed * dt.as_secs_f64());
+        if let Some(node) = arrived {
+            if node == NodeId::HOUSE && ghost.mode == GhostMode::Eaten {
+                // The eyes reached the house - respawn on the
+                // schedule.
+                ghost.mode = self.global_mode();
+            }
+            // Straight on to the next corridor - no dwell tick.
+            if let Some(exit) = self.ghost_departure(ghost, blinky_pos) {
+                ghost.mover = Mover::depart(node, exit.edge, exit.to);
+            }
+        }
+    }
+
+    /// A ghost's departure choice on its current node - the mode's
+    /// strategy mapped onto the graph.
+    fn ghost_departure(&mut self, ghost: &Ghost, blinky_pos: Vec2<Pixels>) -> Option<Exit> {
+        let node = ghost.mover.node;
+        let mode = self.effective_mode(ghost);
+        // The open exits the ghost may take: house doors only when
+        // leaving the house or returning home.
+        let mut exits: Vec<Exit> = self
+            .maze
+            .exits(node, false, self.ghost_portals())
+            .filter(|exit| !self.maze.edge(exit.edge).is_door() || ghost.may_enter_house())
+            .collect();
+        if exits.is_empty() {
+            return None;
+        }
+        // The demo's shy ghosts: whatever exit maximizes their
+        // graph distance to pacman wins - ties draw lots.
+        if self.clock.phase == GamePhase::Intermission {
+            if node != NodeId::HOUSE && exits.len() > 1 {
+                exits.retain(|exit| Some(exit.edge) != ghost.mover.arrived_via);
+            }
+            let away = self.maze.bfs_distances(self.pacman_node(), false, self.ghost_portals());
+            let farthest = exits.iter().map(|exit| away[exit.to.index()]).max().unwrap_or(0);
+            let far: Vec<&Exit> = exits.iter().filter(|exit| away[exit.to.index()] == farthest).collect();
+            return far.get(self.rng.below(far.len())).copied().copied();
+        }
+        if node == NodeId::HOUSE || mode == GhostMode::Frightened {
+            // Out through a random door / a random corridor.
+            return exits.get(self.rng.below(exits.len())).copied();
+        }
+        // The no-reverse rule: never the arrival edge unless it is
+        // the only corridor out.
+        if exits.len() > 1 {
+            exits.retain(|exit| Some(exit.edge) != ghost.mover.arrived_via);
+        }
+        let target = match mode {
+            GhostMode::Eaten => NodeId::HOUSE,
+            GhostMode::Scatter => self.maze.scatter_node(ghost.kind.index()),
+            _ => self.ghost_target(ghost, blinky_pos),
+        };
+        // The path search rides the ghost's rules: eaten eyes may
+        // take the doors home, hunters must not route through the
+        // house they cannot enter.
+        let hop = self.maze.bfs_next(node, target, mode != GhostMode::Eaten, self.ghost_portals())?;
+        if hop == node {
+            // Already standing on the target - a random exit keeps
+            // the ghost orbiting its ground instead of ping-ponging
+            // on a fixed first corridor.
+            return exits.get(self.rng.below(exits.len())).copied();
+        }
+        exits.iter().find(|exit| exit.to == hop).copied().or_else(|| exits.first().copied())
+    }
+
+    /// The chase target of `ghost`'s kind - the classic strategies
+    /// adapted to the circular board.
+    fn ghost_target(&self, ghost: &Ghost, blinky_pos: Vec2<Pixels>) -> NodeId {
+        let pacman_node = self.pacman_node();
+        let pacman_pos = self.pacman.position(&self.arena, &self.maze);
+        match ghost.kind {
+            // Direct pursuit.
+            GhostKind::Blinky => pacman_node,
+            // Ambush two corridors ahead of pacman's nose.
+            GhostKind::Pinky => {
+                let dir = self.pacman.mover.tangent(&self.arena, &self.maze);
+                self.arena.nearest_node(&self.maze, pacman_pos + dir * self.arena.corridor().as_f64() * 2.0)
+            }
+            // Flank: mirror Blinky's position through pacman.
+            GhostKind::Inky => self.arena.nearest_node(&self.maze, pacman_pos + (pacman_pos - blinky_pos)),
+            // Shy: hunt from afar, retreat to the corner when close.
+            GhostKind::Clyde => {
+                let pos = ghost.position(&self.arena, &self.maze);
+                if pos.distance_f64(&pacman_pos) > self.arena.corridor().as_f64() * 4.0 {
+                    pacman_node
+                } else {
+                    self.maze.scatter_node(GhostKind::Clyde.index())
+                }
+            }
+        }
+    }
+
+    /// Eating: dots along the travelled edge, energizers on
+    /// arrival.
+    fn eat(&mut self, events: &mut Vec<GameEvent>) {
+        if !self.pacman.alive {
+            return;
+        }
+        let position = self.pacman.position(&self.arena, &self.maze);
+        let eat_radius = self.pacman_radius().as_f64() * 0.8;
+        for index in 0..self.maze.dots().len() {
+            if self.pickups.dots_eaten[index] {
+                continue;
+            }
+            let dot = self.maze.dots()[index];
+            let at = self.arena.edge_position(&self.maze, dot.edge, dot.t);
+            if position.distance_f64(&at) < eat_radius {
+                self.pickups.dots_eaten[index] = true;
+                self.pickups.dots_left -= 1;
+                self.run.score.add(self.config.dot_points);
+                events.push(GameEvent::DotEaten { score: self.run.score });
+            }
+        }
+        for index in 0..self.maze.energizers().len() {
+            if self.pickups.energizers_eaten[index] {
+                continue;
+            }
+            let node = self.maze.energizers()[index];
+            let at = self.arena.node_position(self.maze.node(node));
+            if position.distance_f64(&at) < eat_radius * 1.6 {
+                self.pickups.energizers_eaten[index] = true;
+                self.run.score.add(self.config.energizer_points);
+                self.hunt.frightened = self.config.frightened_duration.mul_f64(self.level_fright_factor());
+                self.hunt.chain = 1;
+                for ghost in &mut self.ghosts {
+                    if ghost.mode != GhostMode::Eaten && ghost.mover.node != NodeId::HOUSE {
+                        ghost.mode = GhostMode::Frightened;
+                    }
+                }
+                debug!("energizer eaten - ghosts frightened");
+                events.push(GameEvent::EnergizerEaten { score: self.run.score });
+            }
+        }
+    }
+
+    /// Ghost contact: frightened ghosts are eaten, hunters catch
+    /// pacman.
+    fn collide(&mut self, events: &mut Vec<GameEvent>) {
+        if !self.pacman.alive {
+            return;
+        }
+        let position = self.pacman.position(&self.arena, &self.maze);
+        let contact = (self.pacman_radius() + self.ghost_radius()).as_f64() * 0.72;
+        for ghost in &mut self.ghosts {
+            let distance = ghost.position(&self.arena, &self.maze).distance_f64(&position);
+            if distance > contact {
+                continue;
+            }
+            let mode = if ghost.mode == GhostMode::Eaten {
+                GhostMode::Eaten
+            } else if !self.hunt.frightened.is_zero() {
+                GhostMode::Frightened
+            } else {
+                ghost.mode
+            };
+            match mode {
+                GhostMode::Frightened => {
+                    ghost.mode = GhostMode::Eaten;
+                    let points = Score(self.config.ghost_chain_base.0 << (self.hunt.chain - 1).min(4));
+                    self.hunt.chain += 1;
+                    self.run.score.add(points);
+                    self.pacman_joy = Duration::from_millis(900);
+                    debug!(ghost = %ghost.kind, %points, "ghost eaten");
+                    events.push(GameEvent::GhostEaten {
+                        ghost: ghost.kind,
+                        score: self.run.score,
+                    });
+                }
+                GhostMode::Eaten => {}
+                _ => {
+                    self.pacman.alive = false;
+                    self.run.lives.lose();
+                    self.enter(GamePhase::Dying, self.config.dying_duration);
+                    debug!(lives = %self.run.lives, "pacman caught");
+                    events.push(GameEvent::PacmanCaught { lives: self.run.lives });
+                    return;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ParcmanEngine;
+    use parcman_model::GamePhase;
+    use parcman_model::Score;
+    use parcman_model::{GameConfig, GameEvent, GhostCount, Lives};
+    use smearor_commons_geometry::Vec2;
+    use std::time::Duration;
+
+    /// A 1080x1080 test surface.
+    fn engine() -> ParcmanEngine {
+        match ParcmanEngine::new(GameConfig::default(), Vec2::new(1080.0, 1080.0)) {
+            Ok(engine) => engine,
+            Err(error) => panic!("engine must construct: {error}"),
+        }
+    }
+
+    /// Steps `seconds` of simulated play at 60 fps and returns the
+    /// flattened events.
+    fn play(engine: &mut ParcmanEngine, seconds: f64) -> Vec<GameEvent> {
+        let dt = Duration::from_secs_f64(1.0 / 60.0);
+        let mut events = Vec::new();
+        for _ in 0..(seconds * 60.0) as usize {
+            events.extend(engine.step(dt));
+        }
+        events
+    }
+
+    #[test]
+    fn press_starts_a_run() {
+        let mut engine = engine();
+        assert_eq!(engine.phase(), GamePhase::Title);
+        let events = engine.press();
+        assert!(events.iter().any(|event| matches!(event, GameEvent::RunRestarted)));
+        assert_eq!(engine.phase(), GamePhase::Ready);
+        // A caught pacman cycles through Dying back to Ready - poll
+        // until a Playing tick lands.
+        for _ in 0..20 {
+            play(&mut engine, 0.5);
+            if engine.phase() == GamePhase::Playing {
+                break;
+            }
+        }
+        assert_eq!(engine.phase(), GamePhase::Playing);
+    }
+
+    #[test]
+    fn pacman_runs_and_eats_dots() {
+        let mut engine = engine();
+        engine.press();
+        play(&mut engine, 2.5);
+        let dots_before = engine.snapshot().dots_left;
+        play(&mut engine, 6.0);
+        let snapshot = engine.snapshot();
+        assert!(snapshot.dots_left < dots_before, "pacman must have eaten dots");
+        assert!(snapshot.score.value() > 0);
+    }
+
+    #[test]
+    fn ghosts_leave_the_house() {
+        let mut engine = engine();
+        // All four hunters, so every release delay is exercised -
+        // and plenty of lives, so a caught pacman cannot stall the
+        // release clock past the window.
+        engine.update_config(|config| {
+            config.ghost_count = GhostCount(4);
+            config.lives = Lives(30);
+        });
+        engine.press();
+        for _ in 0..25 {
+            if engine.snapshot().ghosts.iter().all(|ghost| !ghost.in_house) {
+                break;
+            }
+            play(&mut engine, 1.0);
+        }
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.ghosts.len(), 4);
+        assert!(snapshot.ghosts.iter().all(|ghost| !ghost.in_house), "all ghosts must have left");
+    }
+
+    #[test]
+    fn the_configured_ghost_count_applies() {
+        let mut engine = engine();
+        engine.press();
+        assert_eq!(engine.snapshot().ghosts.len(), 2);
+        engine.update_config(|config| config.ghost_count = GhostCount(3));
+        assert_eq!(engine.snapshot().ghosts.len(), 3);
+    }
+
+    #[test]
+    fn the_simulation_is_deterministic() {
+        let mut a = engine();
+        let mut b = engine();
+        a.press();
+        b.press();
+        play(&mut a, 20.0);
+        play(&mut b, 20.0);
+        assert_eq!(a.snapshot().dots_left, b.snapshot().dots_left);
+        assert_eq!(a.score(), b.score());
+    }
+
+    #[test]
+    fn resize_keeps_the_run_alive() {
+        let mut engine = engine();
+        engine.press();
+        play(&mut engine, 4.0);
+        let dots = engine.snapshot().dots_left;
+        engine.resize(Vec2::new(800.0, 800.0));
+        assert_eq!(engine.snapshot().dots_left, dots);
+    }
+
+    #[test]
+    fn idle_title_runs_the_intermission_demo() {
+        let mut engine = engine();
+        // Five idle seconds hand the stage to the demo.
+        play(&mut engine, 6.0);
+        assert_eq!(engine.phase(), GamePhase::Intermission);
+        // The sweep clears every dot - then pacman hunts pills:
+        // give him a while to spawn, wait and eat the first one.
+        play(&mut engine, 30.0);
+        let snapshot = engine.snapshot();
+        assert_eq!(snapshot.dots_left, 0, "the sweep must clear the board");
+        assert!(snapshot.demo_score > Score::ZERO, "the demo pacman must have eaten a pill");
+        // A press ends the show and starts a real run.
+        engine.press();
+        assert_eq!(engine.phase(), GamePhase::Ready);
+    }
+
+    #[test]
+    fn a_long_run_produces_game_events() {
+        let mut engine = engine();
+        engine.press();
+        let events = play(&mut engine, 120.0);
+        // Whatever the chase outcome, the run must have produced
+        // scored events - and pacman must have eaten something.
+        assert!(events.iter().any(|event| matches!(event, GameEvent::DotEaten { .. })));
+    }
+}

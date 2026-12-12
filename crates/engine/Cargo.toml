@@ -1,0 +1,21 @@
+[package]
+name = "parcman-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Headless parcman simulation: movement on the circular maze graph, ghost AI, dots, lives and levels - no GUI, no async."
+
+[dependencies]
+miette.workspace = true
+parcman-model.workspace = true
+# Alpha only - the gtk4/cairo features stay out of the headless sim.
+smearor-commons-color = { git = "https://github.com/smearor/smearor-commons.git" }
+smearor-commons-geometry.workspace = true
+smearor-commons-physics.workspace = true
+smearor-commons-timing.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
