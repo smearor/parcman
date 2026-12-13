@@ -1,9 +1,10 @@
 //! [`GameConfig`] - the tunable rules and sizes of a run.
 
+use crate::GhostCount;
+use crate::GhostPortals;
 use crate::Lives;
 use crate::ModeCycles;
 use crate::Score;
-use crate::{GhostCount, GhostPortals};
 use serde::Deserialize;
 use serde::Serialize;
 use smearor_commons_geometry::Distance;

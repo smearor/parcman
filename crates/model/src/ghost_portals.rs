@@ -18,6 +18,21 @@ pub enum GhostPortals {
 }
 
 impl GhostPortals {
+    /// Every variant in card-toggle order - the toggle groups
+    /// index off it.
+    pub const ALL: [Self; 3] = [Self::Off, Self::On, Self::Dynamic];
+
+    /// The variant's position in [`Self::ALL`].
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|variant| *variant == self).unwrap_or_default()
+    }
+
+    /// The variant at `index` in [`Self::ALL`] - the default out
+    /// of bounds.
+    pub fn at(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+
     /// Whether ghosts may teleport on `level`.
     pub fn allowed_at(&self, level: u16) -> bool {
         match self {
