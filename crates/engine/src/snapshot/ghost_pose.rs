@@ -1,5 +1,6 @@
 //! [`GhostPose`] - a ghost's drawable state.
 
+use parcman_model::Fraction;
 use parcman_model::GhostKind;
 use parcman_model::GhostMode;
 use smearor_commons_color::Alpha;
@@ -35,4 +36,9 @@ pub struct GhostPose {
     /// the board's top speed; the troll hair trails and sways off
     /// it, and a parked ghost lets it droop.
     pub wind: Vec2<Pixels>,
+    /// The killer's victory-spin progress - `0` for every innocent
+    /// ghost; while `Dying` runs, the ghost that caught pacman
+    /// counts up so the renderer can stop, blacken, twirl and
+    /// recolor it.
+    pub spin: Fraction,
 }

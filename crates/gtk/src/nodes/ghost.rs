@@ -6,8 +6,10 @@ use crate::palette::Board;
 use cairo::Context;
 use parcman_engine::GhostPose;
 use parcman_model::AccentColor;
+use parcman_model::Arena;
 use parcman_model::GhostKind;
 use parcman_model::GhostMode;
+use parcman_model::Maze;
 use smearor_commons_color::Alpha;
 use smearor_commons_color::Color;
 use smearor_commons_drawing::CairoTarget;
@@ -20,6 +22,7 @@ use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
+use std::f64::consts::TAU;
 use std::time::Duration;
 
 /// The skirt's hem scallop count.
@@ -80,23 +83,50 @@ fn eye_centers(pos: Vec2<Pixels>, up: Vec2<Pixels>, r: f64) -> (Vec2<Pixels>, Ve
     (base + side * (r * 0.42), base - side * (r * 0.42))
 }
 
+/// The "up" for a ghost parked in the house's middle - each kind
+/// queues up facing its own door, the way it will stream out when
+/// released.
+fn house_up(kind: GhostKind, arena: &Arena, maze: &Maze) -> Vec2<Pixels> {
+    let doors: Vec<_> = maze
+        .edges()
+        .iter()
+        .filter(|edge| edge.is_door())
+        .map(|edge| maze.node(if maze.node(edge.a).ring.is_house() { edge.b } else { edge.a }).spoke)
+        .collect();
+    doors
+        .get(kind.index() % doors.len().max(1))
+        .map(|&spoke| Vec2::<Pixels>::from_polar(1.0, arena.spoke_angle(spoke)))
+        .unwrap_or(Vec2::new(0.0, -1.0))
+}
+
 /// Appends one ghost: eyes only while `Eaten` or dimmed inside the
 /// house; the silhouette plus eyes otherwise, the troll hair on
 /// top when the config's pick wears it. The body stands radially,
-/// hem toward `center` and dome outward, so the tabletop reads
-/// from every side; the pupils still glance along the heading.
-pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Duration, hair: bool, center: Vec2<Pixels>) {
+/// hem toward the arena's center and dome outward, so the tabletop
+/// reads from every side; the pupils still glance along the
+/// heading. The killer (the ghost that caught pacman) holds a
+/// victory spin while `Dying` runs: it stops with everyone else,
+/// blacks out behind a white outline, twirls once and takes its
+/// color back before play resumes.
+pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Duration, hair: bool, arena: &Arena, maze: &Maze) {
     let r = pose.radius.as_f64();
     let heading = pose.heading.as_f64();
     let alpha = pose.alpha * if pose.in_house { 0.55 } else { 1.0 };
     // The body's "up" is radially outward - hem toward the center.
-    // Ghosts parked in the house's middle keep screen-up.
-    let radial = pose.position - center;
-    let up = if radial.magnitude_f64() > 1e-3 {
+    // Ghosts parked in the house's middle line up facing their door.
+    let radial = pose.position - arena.center();
+    let mut up = if radial.magnitude_f64() > 1e-3 {
         radial / radial.magnitude_f64()
     } else {
-        Vec2::new(0.0, -1.0)
+        house_up(pose.kind, arena, maze)
     };
+    // The killer's celebration rides the dying clock: a beat of
+    // shock, one full turn, then the color returns.
+    let spin = pose.spin.as_f64();
+    if spin > 0.0 {
+        let turn = ((spin - 0.15) / 0.55).clamp(0.0, 1.0);
+        up = up.rotated(RotationRad::new(turn * TAU));
+    }
     let up_angle = up.direction();
     let (left, right) = eye_centers(pose.position, up, r);
     if pose.mode != GhostMode::Eaten {
@@ -105,8 +135,19 @@ pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Dur
         ctx.translate(pose.position.x, pose.position.y);
         ctx.rotate(up_angle.as_f64() + FRAC_PI_2);
         ghost_path(ctx, r);
-        body_color(pose).apply_alpha(ctx, alpha);
-        ctx.fill().ok();
+        if spin > 0.0 {
+            // Black with a white outline - the killer's funeral
+            // tuxedo; the last stretch fades its color back.
+            let recover = ((spin - 0.7) / 0.3).clamp(0.0, 1.0);
+            Color::<f64>::BLACK.lerp(&body_color(pose), recover).apply_alpha(ctx, alpha);
+            ctx.fill_preserve().ok();
+            Board::EYE_WHITE.apply_alpha(ctx, alpha * (1.0 - recover));
+            ctx.set_line_width(r * 0.12);
+            ctx.stroke().ok();
+        } else {
+            body_color(pose).apply_alpha(ctx, alpha);
+            ctx.fill().ok();
+        }
         ctx.restore().ok();
         if hair {
             // The hair base sits on the dome's top at 1.25r from

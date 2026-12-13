@@ -5,6 +5,7 @@ use crate::nodes::Stashed;
 use crate::nodes::paths::sector_path;
 use crate::palette::Board;
 use parcman_engine::MOUTH_MAX;
+use parcman_engine::PacmanPose;
 use parcman_model::AccentColor;
 use parcman_model::Fraction;
 use parcman_model::GamePhase;
@@ -24,27 +25,32 @@ use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
 
+/// The death staging - the wedge unfolds over this share of the
+/// `Dying` phase.
+const DEATH_UNFOLD: f64 = 0.62;
+
+/// The shockwave's start - a beat of emptiness separates the
+/// unfolding from the pop.
+const DEATH_POP: f64 = 0.72;
+
 /// Appends pacman - a sector cut out of the disc is the classic
 /// look: draw the disc minus the mouth wedge, or equivalently the
-/// sector spanning `mouth..2PI-mouth` around the heading. During
-/// `Dying` the wedge angle opens to a full circle's gap and the
-/// body shrinks away. `joy` (set when he gulps a ghost) swaps the
-/// eye for a satisfied wink and pulses the body.
+/// sector spanning `mouth..2PI-mouth` around the heading. `Dying`
+/// plays its own animation in [`append_death`]. `joy` (set when he
+/// gulps a ghost) swaps the eye for a satisfied wink and pulses
+/// the body.
 pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
     let pose = stashed.snapshot.pacman;
-    if !pose.alive && stashed.snapshot.phase != GamePhase::Dying {
+    if stashed.snapshot.phase == GamePhase::Dying {
+        append_death(target, &pose, stashed.snapshot.phase_progress);
         return;
     }
-    let (radius, openness) = if stashed.snapshot.phase == GamePhase::Dying {
-        // The death animation: the wedge opens while the body
-        // shrinks - the classic "mouth to nothing" dissolve.
-        let t = stashed.snapshot.phase_progress.as_f64();
-        (pose.radius.as_f64() * (1.0 - t * 0.85), Fraction::new((t * 0.98).min(0.98)))
-    } else {
-        // Joy bounces the body a little.
-        let bounce = 1.0 + 0.12 * pose.joy.as_f64() * (stashed.snapshot.anim.as_secs_f64() * 14.0).sin().abs();
-        (pose.radius.as_f64() * bounce, pose.mouth)
-    };
+    if !pose.alive {
+        return;
+    }
+    // Joy bounces the body a little.
+    let radius = pose.radius.as_f64() * (1.0 + 0.12 * pose.joy.as_f64() * (stashed.snapshot.anim.as_secs_f64() * 14.0).sin().abs());
+    let openness = pose.mouth;
     if radius <= 0.5 {
         return;
     }
@@ -93,6 +99,30 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
                 },
             );
         }
+    }
+}
+
+/// The death animation in three acts: the wedge unfolds into a
+/// full circle - he bites himself away - then a beat of nothing,
+/// then a shockwave ring pops where he stood.
+fn append_death(target: &mut CairoTarget, pose: &PacmanPose, progress: Fraction) {
+    let t = progress.as_f64();
+    if t < DEATH_UNFOLD {
+        let half_mouth = RotationRad::new(t / DEATH_UNFOLD * PI);
+        let ctx = target.context();
+        sector_path(ctx, pose.position, pose.radius, pose.heading + half_mouth, pose.heading - half_mouth + RotationRad::new(TAU));
+        crate::palette::smearor(AccentColor::SelectiveYellow).apply_alpha(ctx, pose.alpha);
+        ctx.fill().ok();
+    } else if t >= DEATH_POP {
+        let s = ((t - DEATH_POP) / (1.0 - DEATH_POP)).clamp(0.0, 1.0);
+        target
+            .stroke_circle(StrokeCircle::new(
+                Circle::new(pose.position, pose.radius.as_f64() * (0.25 + 1.4 * s)),
+                crate::palette::smearor(AccentColor::SelectiveYellow),
+                Pixels::new((pose.radius.as_f64() * 0.10) as f32),
+                pose.alpha * (1.0 - s),
+            ))
+            .ok();
     }
 }
 

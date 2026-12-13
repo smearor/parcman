@@ -110,6 +110,9 @@ pub struct ParcmanEngine {
     /// The remaining time of pacman's joy expression - set when he
     /// gulps a ghost, the renderer reads it as a happy face.
     pacman_joy: Duration,
+    /// The ghost that caught pacman - set with the `Dying` phase so
+    /// it can hold its victory spin, cleared on the next spawn.
+    killer: Option<GhostKind>,
     /// The simulation's revision - bump on every visible change.
     generation: u64,
     /// The deterministic generator - frightened ghosts and house
@@ -141,6 +144,7 @@ impl ParcmanEngine {
             pickups: Pickups::new(0, 0),
             hunt: Hunt::new(),
             pacman_joy: Duration::ZERO,
+            killer: None,
             generation: 0,
             rng: MazeRng::new(MazeSeed(spec.seed.0 ^ 0x5bd1e995)),
             demo: DemoState::new(),
@@ -340,6 +344,13 @@ impl ParcmanEngine {
 
     /// The frozen render state of this tick.
     pub fn snapshot(&self) -> Snapshot {
+        let phase_progress = Fraction::new(1.0 - self.clock.left.as_secs_f64() / self.clock.total.as_secs_f64().max(f64::EPSILON));
+        // The killer's spin rides the dying phase's clock.
+        let spin = if self.clock.phase == GamePhase::Dying {
+            phase_progress
+        } else {
+            Fraction::ZERO
+        };
         let ghosts = self
             .ghosts
             .iter()
@@ -353,6 +364,7 @@ impl ParcmanEngine {
                 in_house: !ghost.released && ghost.mode != GhostMode::Eaten,
                 alpha: self.portal_alpha(&ghost.mover),
                 wind: ghost.wind,
+                spin: if self.killer == Some(ghost.kind) { spin } else { Fraction::ZERO },
             })
             .collect();
         // The uneaten dots as a bitmask - the renderer folds them
@@ -365,7 +377,7 @@ impl ParcmanEngine {
         }
         Snapshot {
             phase: self.clock.phase,
-            phase_progress: Fraction::new(1.0 - self.clock.left.as_secs_f64() / self.clock.total.as_secs_f64().max(f64::EPSILON)),
+            phase_progress,
             anim: self.clock.elapsed,
             pacman: PacmanPose {
                 position: self.pacman.position(&self.arena, &self.maze),
@@ -456,6 +468,7 @@ impl ParcmanEngine {
         let spawn = self.maze.pacman_spawn();
         self.pacman = Pacman::parked(spawn);
         self.pacman_joy = Duration::ZERO;
+        self.killer = None;
         self.pacman.desired = self
             .maze
             .exits(spawn, true, true)
@@ -1009,6 +1022,7 @@ impl ParcmanEngine {
                 GhostMode::Eaten => {}
                 _ => {
                     self.pacman.alive = false;
+                    self.killer = Some(ghost.kind);
                     self.run.lives.lose();
                     self.enter(GamePhase::Dying, self.config.dying_duration);
                     debug!(lives = %self.run.lives, "pacman caught");

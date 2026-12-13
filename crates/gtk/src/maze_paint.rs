@@ -2,7 +2,8 @@
 //! house and the portal markers, painted once per cache key.
 
 use crate::palette::Board;
-use cairo::{Context, FillRule};
+use cairo::Context;
+use cairo::FillRule;
 use cairo::LineCap;
 use parcman_model::AccentColor;
 use parcman_model::Arena;
