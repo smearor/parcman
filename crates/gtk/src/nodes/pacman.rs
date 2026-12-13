@@ -42,7 +42,7 @@ const DEATH_POP: f64 = 0.72;
 pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
     let pose = stashed.snapshot.pacman;
     if stashed.snapshot.phase == GamePhase::Dying {
-        append_death(target, &pose, stashed.snapshot.phase_progress);
+        append_death(target, &pose, stashed.snapshot.phase_progress, stashed.snapshot.lives.0);
         return;
     }
     if !pose.alive {
@@ -104,8 +104,9 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
 
 /// The death animation in three acts: the wedge unfolds into a
 /// full circle - he bites himself away - then a beat of nothing,
-/// then a shockwave ring pops where he stood.
-fn append_death(target: &mut CairoTarget, pose: &PacmanPose, progress: Fraction) {
+/// then a shockwave ring pops where he stood while his spare
+/// lives bloom out on an orbit.
+fn append_death(target: &mut CairoTarget, pose: &PacmanPose, progress: Fraction, lives: u8) {
     let t = progress.as_f64();
     if t < DEATH_UNFOLD {
         let half_mouth = RotationRad::new(t / DEATH_UNFOLD * PI);
@@ -123,6 +124,32 @@ fn append_death(target: &mut CairoTarget, pose: &PacmanPose, progress: Fraction)
                 pose.alpha * (1.0 - s),
             ))
             .ok();
+        // The spare lives burst out with the pop, then keep
+        // orbiting until the respawn.
+        let bloom = ((t - DEATH_POP) / 0.15).clamp(0.0, 1.0);
+        append_lives_ring(target, pose, lives, bloom, t * 1.5);
+    }
+}
+
+/// The spare lives' death-scene: one small pacman per life left on
+/// a slowly orbiting ring around where he died, every chip's mouth
+/// turned inward - the radial arrangement reads the count the same
+/// from every side of the table, no top or bottom needed.
+fn append_lives_ring(target: &mut CairoTarget, pose: &PacmanPose, lives: u8, bloom: f64, drift: f64) {
+    if lives == 0 {
+        return;
+    }
+    let ring = pose.radius.as_f64() * (0.5 + 2.1 * bloom);
+    let mini = Distance::new(pose.radius.as_f64() * 0.36);
+    let color = crate::palette::smearor(AccentColor::SelectiveYellow);
+    let ctx = target.context();
+    for index in 0..lives {
+        let angle = f64::from(index) / f64::from(lives) * TAU + drift;
+        let at = pose.position + Vec2::<Pixels>::from_polar(ring, RotationRad::new(angle));
+        let mouth = RotationRad::new(angle + PI);
+        sector_path(ctx, at, mini, mouth + RotationRad::new(0.5), mouth - RotationRad::new(0.5) + RotationRad::new(TAU));
+        color.apply_alpha(ctx, pose.alpha * bloom);
+        ctx.fill().ok();
     }
 }
 

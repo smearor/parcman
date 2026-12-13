@@ -28,6 +28,7 @@ use gtk4::ToggleButton;
 use gtk4::Widget;
 use gtk4::prelude::*;
 use parcman_engine::ParcmanEngine;
+use parcman_model::DeadReset;
 use parcman_model::GhostPortals;
 use parcman_model::TrollHair;
 use smearor_commons_color::Alpha;
@@ -155,6 +156,18 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
         let shared = shared.clone();
         move |index| {
             engine.borrow_mut().update_config(|config| config.troll_hair = TrollHair::at(index));
+            shared.needs_frame.set(true);
+            (shared.persist)();
+        }
+    }));
+
+    let reset_options = [l10n().message("reset-house"), l10n().message("reset-field")];
+    let reset_index = engine.borrow().config().dead_reset.index();
+    page.append(&toggle_group(&l10n().message("dead-reset"), &reset_options, reset_index, {
+        let engine = engine.clone();
+        let shared = shared.clone();
+        move |index| {
+            engine.borrow_mut().update_config(|config| config.dead_reset = DeadReset::at(index));
             shared.needs_frame.set(true);
             (shared.persist)();
         }

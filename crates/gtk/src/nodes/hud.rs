@@ -35,82 +35,71 @@ use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
 
-/// The arc angles the stage's texts center on - top and bottom in
-/// screen terms; every table side reads its own stretch upright.
-const ARC_TOP: f64 = -FRAC_PI_2;
-/// The bottom arc center.
-const ARC_BOTTOM: f64 = FRAC_PI_2;
-
 /// The text ring radius - the annulus' middle circle.
 fn text_radius(arena: &Arena) -> f64 {
     arena.house_radius().as_f64() - arena.corridor().as_f64() * 0.40
 }
 
-/// The lives' icon ring radius - a smaller concentric circle under
-/// the score line, just inside the band's inner rim.
-fn icon_radius(arena: &Arena) -> f64 {
-    arena.house_radius().as_f64() - arena.corridor().as_f64() * 0.50
-}
-
-/// The score and the lives - curved around the house ring once:
-/// score tops the ring, best+level the bottom, lives sit inside on
-/// a smaller circle with their mouths to the ghosts' door.
+/// The in-game HUD - the same one-at-a-time carousel the banners
+/// ride: score, record+level and the lives each take the ring in
+/// turn, orbiting the house center so every table side gets its
+/// upright stretch. The lives are not text but a fan of pacman
+/// chips, mouths toward the board's midpoint.
 pub(crate) fn append_hud(target: &mut CairoTarget, stashed: &Stashed) {
     let arena = &stashed.arena;
     let corridor = arena.corridor().as_f64();
     let center = arena.center();
+    let anim = stashed.snapshot.anim.as_secs_f64();
+    let radius = text_radius(arena);
+    let at = anim * RING_SPIN;
     let ink = |_| Board::INK;
-
-    let mut args = FluentArgs::new();
-    args.set("score", stashed.snapshot.score.value());
-    append_curved_text(
-        target,
-        &l10n().message_with("score-label", Some(&args)),
-        TextRing {
-            center,
-            radius: text_radius(arena),
-            at: ARC_TOP,
-        },
-        Distance::new((corridor * 0.3).clamp(12.0, 48.0)),
-        0.95,
-        ink,
-    );
-
-    let mut args = FluentArgs::new();
-    args.set("score", stashed.snapshot.high.value());
-    args.set("level", stashed.snapshot.level.0);
-    append_curved_text(
-        target,
-        &l10n().message_with("high-level-label", Some(&args)),
-        TextRing {
-            center,
-            radius: text_radius(arena),
-            at: ARC_BOTTOM,
-        },
-        Distance::new((corridor * 0.22).clamp(10.0, 36.0)),
-        0.7,
-        ink,
-    );
-
-    let life_r = corridor * 0.13;
-    let lives = stashed.snapshot.lives.0;
-    let ring = icon_radius(arena);
-    let step = (life_r * 2.4) / ring;
-    let ctx = target.context();
-    for i in 0..lives {
-        let angle = ARC_TOP + (f64::from(i) - f64::from(lives.saturating_sub(1)) * 0.5) * step;
-        let pos = center + Vec2::<Pixels>::from_polar(ring, RotationRad::new(angle));
-        // The mouth faces the board's midpoint.
-        let mouth = RotationRad::new(angle + PI);
-        sector_path(
-            ctx,
-            pos,
-            Distance::new(life_r),
-            mouth + RotationRad::new(0.6),
-            mouth - RotationRad::new(0.6) + RotationRad::new(TAU),
-        );
-        smearor_color(AccentColor::SelectiveYellow).apply_rgba(ctx);
-        ctx.fill().ok();
+    match (anim / ITEM_SECONDS) as usize % 3 {
+        0 => {
+            let mut args = FluentArgs::new();
+            args.set("score", stashed.snapshot.score.value());
+            append_curved_text(
+                target,
+                &l10n().message_with("score-label", Some(&args)),
+                TextRing { center, radius, at },
+                Distance::new((corridor * 0.3).clamp(12.0, 48.0)),
+                0.95,
+                ink,
+            );
+        }
+        1 => {
+            let mut args = FluentArgs::new();
+            args.set("score", stashed.snapshot.high.value());
+            args.set("level", stashed.snapshot.level.0);
+            append_curved_text(
+                target,
+                &l10n().message_with("high-level-label", Some(&args)),
+                TextRing { center, radius, at },
+                Distance::new((corridor * 0.22).clamp(10.0, 36.0)),
+                0.7,
+                ink,
+            );
+        }
+        _ => {
+            let life_r = corridor * 0.13;
+            let lives = stashed.snapshot.lives.0;
+            let step = (life_r * 2.4) / radius;
+            let ctx = target.context();
+            for i in 0..lives {
+                let angle = at + (f64::from(i) - f64::from(lives.saturating_sub(1)) * 0.5) * step;
+                let pos = center + Vec2::<Pixels>::from_polar(radius, RotationRad::new(angle));
+                // The mouth faces the board's midpoint.
+                let mouth = RotationRad::new(angle + PI);
+                sector_path(
+                    ctx,
+                    pos,
+                    Distance::new(life_r),
+                    mouth + RotationRad::new(0.6),
+                    mouth - RotationRad::new(0.6) + RotationRad::new(TAU),
+                );
+                smearor_color(AccentColor::SelectiveYellow).apply_rgba(ctx);
+                ctx.fill().ok();
+            }
+        }
     }
 }
 

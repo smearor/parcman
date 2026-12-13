@@ -23,6 +23,7 @@ use crate::state::PhaseClock;
 use crate::state::Pickups;
 use crate::state::Run;
 use parcman_model::Arena;
+use parcman_model::DeadReset;
 use parcman_model::DoorCount;
 use parcman_model::EdgeId;
 use parcman_model::EdgeKind;
@@ -318,9 +319,26 @@ impl ParcmanEngine {
                 }
             }
             GamePhase::Dying => {
+                // The field reset lets the hunters roam through the
+                // death scene - only the killer holds his victory
+                // spin.
+                if self.config.dead_reset == DeadReset::Field {
+                    let blinky_pos = self.ghosts[GhostKind::Blinky.index()].position(&self.arena, &self.maze);
+                    for index in 0..self.ghosts.len() {
+                        if self.killer == Some(self.ghosts[index].kind) {
+                            continue;
+                        }
+                        let mut ghost = std::mem::replace(&mut self.ghosts[index], Ghost::in_house(GhostKind::Blinky, Duration::ZERO));
+                        self.move_ghost(&mut ghost, dt, blinky_pos);
+                        self.ghosts[index] = ghost;
+                    }
+                }
                 if self.countdown(dt) {
                     if self.run.lives.alive() {
-                        self.spawn_actors();
+                        match self.config.dead_reset {
+                            DeadReset::Field => self.respawn_pacman(),
+                            DeadReset::House => self.spawn_actors(),
+                        }
                         self.enter(GamePhase::Ready, self.config.ready_pause);
                         events.push(GameEvent::Readied);
                     } else {
@@ -462,13 +480,24 @@ impl ParcmanEngine {
     }
 
     /// Parks pacman on his spawn and the ghosts in the house with
-    /// their staggered release delays - pacman's initial steer
-    /// follows the spawn ring, so the first press already runs him.
+    /// their staggered release delays.
     fn spawn_actors(&mut self) {
-        let spawn = self.maze.pacman_spawn();
-        self.pacman = Pacman::parked(spawn);
+        self.place_pacman(self.maze.pacman_spawn());
         self.pacman_joy = Duration::ZERO;
         self.killer = None;
+        let count = usize::from(self.config.ghost_count.clamped().0);
+        self.ghosts = GhostKind::ALL
+            .iter()
+            .take(count)
+            .map(|kind| Ghost::in_house(*kind, RELEASE_DELAYS[kind.index()]))
+            .collect();
+    }
+
+    /// Pacman's placement on `spawn`: parked, pre-steered along the
+    /// ring's tangent so the first press already runs him, render
+    /// facing initialized.
+    fn place_pacman(&mut self, spawn: NodeId) {
+        self.pacman = Pacman::parked(spawn);
         self.pacman.desired = self
             .maze
             .exits(spawn, true, true)
@@ -481,12 +510,36 @@ impl ParcmanEngine {
             self.pacman.intent = Some(TravelIntent::of(desired, self.arena.node_position(self.maze.node(spawn)), self.arena.center()));
         }
         self.pacman.facing = self.pacman.heading(&self.arena, &self.maze);
-        let count = usize::from(self.config.ghost_count.clamped().0);
-        self.ghosts = GhostKind::ALL
+    }
+
+    /// The field reset's respawn: pacman re-enters on the board's
+    /// fairest node while the ghosts keep their ground.
+    fn respawn_pacman(&mut self) {
+        self.pacman_joy = Duration::ZERO;
+        self.killer = None;
+        self.place_pacman(self.fair_spawn());
+    }
+
+    /// The fairest spawn on the field - the node maximizing the
+    /// smallest pixel distance to any ghost, so no hunter camps the
+    /// re-entry.
+    fn fair_spawn(&self) -> NodeId {
+        self.maze
+            .nodes()
             .iter()
-            .take(count)
-            .map(|kind| Ghost::in_house(*kind, RELEASE_DELAYS[kind.index()]))
-            .collect();
+            .filter(|node| !node.ring.is_house())
+            .map(|node| {
+                let position = self.arena.node_position(*node);
+                let clearance = self
+                    .ghosts
+                    .iter()
+                    .map(|ghost| ghost.position(&self.arena, &self.maze).distance_f64(&position))
+                    .fold(f64::INFINITY, f64::min);
+                (node.id, clearance)
+            })
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(id, _)| id)
+            .unwrap_or_else(|| self.maze.pacman_spawn())
     }
 
     /// Enters a timed phase.

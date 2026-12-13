@@ -1,5 +1,6 @@
 //! [`GameConfig`] - the tunable rules and sizes of a run.
 
+use crate::DeadReset;
 use crate::GhostCount;
 use crate::GhostPortals;
 use crate::Lives;
@@ -64,6 +65,10 @@ pub struct GameConfig {
     pub ghost_portals: GhostPortals,
     /// Whether pacman and the ghosts wear the troll hair.
     pub troll_hair: TrollHair,
+    /// What pacman's death resets - the ghosts back into the house
+    /// (the arcade way), or just pacman onto a fair field spawn
+    /// while the hunters keep roaming.
+    pub dead_reset: DeadReset,
     /// The score awarding an extra life - once per run.
     pub extra_life_at: Score,
     /// The base points of a ghost chain - each frightened ghost
@@ -118,6 +123,7 @@ impl Default for GameConfig {
             ghost_count: GhostCount(2),
             ghost_portals: GhostPortals::default(),
             troll_hair: TrollHair::default(),
+            dead_reset: DeadReset::default(),
             extra_life_at: Score(10_000),
             ghost_chain_base: Score(200),
             dot_points: Score(10),
