@@ -13,6 +13,23 @@ description = "The parcman game binary for the Smearor smart desk - a pacman clo
 name = "parcman"
 path = "src/main.rs"
 
+[package.metadata.deb]
+maintainer = "Andreas Schaeffer <hanack@nooblounge.net>"
+section = "games"
+priority = "optional"
+depends = "$auto"
+extended-description = """
+Brings the arcade classic to the Smearor smart desk. Steer pacman
+around the circular labyrinth with multi-touch on the playfield or
+with tangible objects from the detection daemon - wacka-wacka
+included."""
+assets = [
+    ["../../target/release/parcman", "usr/bin/parcman", "755"],
+    ["../gtk/assets/icons/io.smearor.parcman.svg", "usr/share/icons/hicolor/scalable/apps/io.smearor.parcman.svg", "644"],
+    ["packaging/io.smearor.parcman.desktop", "usr/share/applications/io.smearor.parcman.desktop", "644"],
+    ["packaging/io.smearor.parcman.metainfo.xml", "usr/share/metainfo/io.smearor.parcman.metainfo.xml", "644"],
+]
+
 [features]
 default = ["gtk"]
 gtk = ["dep:parcman-gtk"]

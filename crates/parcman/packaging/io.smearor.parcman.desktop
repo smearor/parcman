@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Parcman
+GenericName=Arcade Maze Chase
+GenericName[de]=Arcade-Labyrinthjagd
+Comment=Pacman on a circular labyrinth with multi-touch or tangible objects on the Smearor smart desk
+Comment[de]=Pacman in einem kreisförmigen Labyrinth mit Multitouch oder tangiblen Objekten auf dem Smearor Smart Desk
+Exec=parcman
+TryExec=parcman
+Icon=io.smearor.parcman
+Terminal=false
+Categories=Game;ArcadeGame;
+Keywords=pacman;arcade;maze;labyrinth;multi-touch;
+Keywords[de]=pacman;arcade;labyrinth;tisch;multitouch;
+StartupNotify=true
+StartupWMClass=io.smearor.parcman

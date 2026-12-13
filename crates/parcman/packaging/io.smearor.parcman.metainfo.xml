@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.smearor.parcman</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Parcman</name>
+  <summary>Pacman on a circular labyrinth for the Smearor smart desk</summary>
+  <summary xml:lang="de">Pacman in einem kreisförmigen Labyrinth für den Smearor Smart Desk</summary>
+  <description>
+    <p>
+      Parcman brings the arcade classic to the Smearor smart desk:
+      steer pacman around a circular labyrinth of ring corridors and
+      radial spokes with multi-touch on the playfield or with
+      tangible objects from the detection daemon. Three voices of
+      sound effects - samples, synthesizer or 8-bit - and tracker
+      music accompany the hunt.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.smearor.parcman.desktop</launchable>
+  <url type="homepage">https://smearor.io/</url>
+  <url type="bugtracker">https://github.com/smearor/parcman/issues</url>
+  <developer id="io.smearor">
+    <name>Smearor</name>
+  </developer>
+  <categories>
+    <category>Game</category>
+    <category>ArcadeGame</category>
+  </categories>
+  <releases>
+    <release version="0.1.0" date="2026-12-13"/>
+  </releases>
+  <content_rating type="oars-1.0"/>
+</component>

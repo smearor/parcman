@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 560" width="512" height="560">
+  <!-- Static frame of logo-5.svg for icon renderers - they ignore
+       CSS animations and scripts, so this bakes the mid-chomp
+       pose: jaws at ±14° (the 50% point of the 0.55s chomp
+       keyframes) and the pellet at ~60% of its eat-pellet path,
+       right in front of the mouth. -->
+  <g transform="translate(0, 48)">
+    <!-- the arc: a ring around him, open where his mouth is -->
+    <path d="M 405 104 A 210 210 0 1 0 405 408" fill="none" stroke="#00a1e4" stroke-width="26" stroke-linecap="round" />
+
+    <!-- the pellet, mid-flight toward the mouth -->
+    <g transform="translate(360, 256) scale(0.85)">
+      <circle cx="0" cy="0" r="18" fill="#f5b700" />
+      <path d="M -12 12 A 18 18 0 0 0 12 -12 A 16 16 0 0 1 -12 12 Z" fill="#000000" opacity="0.18" />
+      <circle cx="-5" cy="-5" r="4" fill="#ffffff" opacity="0.55" />
+    </g>
+
+    <g>
+      <!-- the troll hair - MexicanPink -->
+      <g>
+        <path d="M 185 130 C 162 95, 165 55, 185 28 C 188 45, 196 52, 202 42 C 202 18, 218 -5, 236 -18 C 234 5, 244 16, 252 6 C 262 -8, 278 -12, 286 5 C 278 24, 286 35, 296 28 C 305 48, 298 88, 275 125 Z" fill="#dc0073" />
+        <path d="M 205 122 C 195 85, 202 45, 224 12 C 222 35, 230 45, 238 35 C 246 18, 260 15, 265 30 C 256 55, 258 88, 250 118 Z" fill="#ffffff" opacity="0.28" />
+        <path d="M 182 128 Q 230 105 278 122 Q 230 135 182 128 Z" fill="#000000" opacity="0.16" />
+      </g>
+
+      <!-- the lower jaw, swung open 14° -->
+      <g transform="rotate(14, 256, 256)">
+        <path d="M 108 263 A 148 148 0 0 0 404 263 Z" fill="#c99500" />
+        <path d="M 108 255 A 148 148 0 0 0 404 255 Z" fill="#f5b700" />
+        <ellipse cx="272" cy="294" rx="17" ry="10.5" fill="#dc0073" opacity="0.55" />
+      </g>
+
+      <!-- the upper jaw with the eye, swung open -14° -->
+      <g transform="rotate(-14, 256, 256)">
+        <path d="M 108 257 A 148 148 0 0 1 404 257 Z" fill="#f5b700" />
+        <g transform="translate(298, 198)">
+          <circle cx="0" cy="0" r="30" fill="#F4F6FA" />
+          <circle cx="6" cy="1" r="21" fill="#141824" />
+          <circle cx="13" cy="-7" r="6.5" fill="#FFFFFF" />
+          <path d="M -2 7 Q -2 12 -7 12 Q -2 12 -2 17 Q -2 12 3 12 Q -2 12 -2 7 Z" fill="#FFFFFF" />
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
