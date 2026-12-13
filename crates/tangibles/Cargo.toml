@@ -1,0 +1,20 @@
+[package]
+name = "parcman-tangibles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Async bridge to the tangible-objects daemon: device calibration plus the tangible event stream, delivered over an async channel."
+
+[dependencies]
+async-channel.workspace = true
+futures-lite.workspace = true
+smearor-commons-geometry.workspace = true
+tangible-objects-client.workspace = true
+tangible-objects-model.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
