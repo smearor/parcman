@@ -11,10 +11,13 @@ use crate::EngineError;
 use crate::Ghost;
 use crate::Pacman;
 use crate::TravelIntent;
+use crate::lure::Lure;
 use crate::mover::Mover;
 use crate::pacman::REVERSE_THRESHOLD;
+use crate::portal::Portal;
 use crate::snapshot::GhostPose;
 use crate::snapshot::PacmanPose;
+use crate::snapshot::PortalEnds;
 use crate::snapshot::Snapshot;
 use crate::state::DemoStage;
 use crate::state::DemoState;
@@ -86,6 +89,22 @@ const WIND_TAU: f64 = 0.22;
 /// direction snaps into a quick, readable swivel.
 const FACE_TAU: f64 = 0.12;
 
+/// The most route waypoints a drawn path may queue.
+const ROUTE_MAX: usize = 48;
+
+/// How long a flicked ghost shoots off before regrouping.
+const FLICK_TIME: Duration = Duration::from_millis(700);
+
+/// How long a dropped lure pulls the hunters.
+const LURE_TIME: Duration = Duration::from_secs(3);
+
+/// How long a two-finger portal stays open after the last refresh.
+const PORTAL_TIME: Duration = Duration::from_secs(6);
+
+/// The slow motion's time factor - the board runs at ~40 % while
+/// the two fingers hold.
+const SLOWMO_FACTOR: f64 = 0.42;
+
 /// The headless parcman simulation.
 pub struct ParcmanEngine {
     /// The run's rules and dimensions.
@@ -114,6 +133,17 @@ pub struct ParcmanEngine {
     /// The ghost that caught pacman - set with the `Dying` phase so
     /// it can hold its victory spin, cleared on the next spawn.
     killer: Option<GhostKind>,
+    /// The dropped decoy - set by the touch-lure power, pulls the
+    /// hunters' chase target while it lasts.
+    lure: Option<Lure>,
+    /// Whether this level's lure was already spent - one per
+    /// level.
+    lure_used: bool,
+    /// The live touch portal - refreshed while both fingers hold.
+    portal: Option<Portal>,
+    /// Whether the two-finger slow motion holds right now - the
+    /// input side's flag, gated by the config's `slow_motion`.
+    slowmo: bool,
     /// The simulation's revision - bump on every visible change.
     generation: u64,
     /// The deterministic generator - frightened ghosts and house
@@ -146,6 +176,10 @@ impl ParcmanEngine {
             hunt: Hunt::new(),
             pacman_joy: Duration::ZERO,
             killer: None,
+            lure: None,
+            lure_used: false,
+            portal: None,
+            slowmo: false,
             generation: 0,
             rng: MazeRng::new(MazeSeed(spec.seed.0 ^ 0x5bd1e995)),
             demo: DemoState::new(),
@@ -276,15 +310,119 @@ impl ParcmanEngine {
 
     /// Points pacman's nose at `direction` - the arcade stick: kept
     /// until the next steer. The categorical intent is derived now,
-    /// so a ring course stays a ring course on every junction.
+    /// so a ring course stays a ring course on every junction. A
+    /// manual steer abandons a drawn route.
     pub fn steer(&mut self, direction: Vec2<Pixels>) {
         let magnitude = direction.magnitude_f64();
         if magnitude > 1e-3 {
             let direction = direction / magnitude;
             self.pacman.desired = Some(direction);
+            self.pacman.route.clear();
             let position = self.pacman.position(&self.arena, &self.maze);
             self.pacman.intent = Some(TravelIntent::of(direction, position, self.arena.center()));
         }
+    }
+
+    /// Extends the drawn route toward `point` - the finger's trace
+    /// snapped onto the nearest node, deduplicated so stalling the
+    /// pen does not queue the same junction twice. A route's first
+    /// waypoint is only queued once pacman has somewhere to go.
+    pub fn route_to(&mut self, point: Vec2<Pixels>) {
+        if !self.config.route_drawing.enabled() {
+            return;
+        }
+        let node = self.arena.nearest_node(&self.maze, point);
+        if self.maze.node(node).ring.is_house() || self.pacman.route.back() == Some(&node) || self.pacman.route.len() >= ROUTE_MAX {
+            return;
+        }
+        if self.pacman.route.is_empty() && node == self.pacman_node() {
+            return;
+        }
+        self.pacman.route.push_back(node);
+    }
+
+    /// Abandons the drawn route - the last steer (or the junction
+    /// fallback) takes over again, like a manual steer does.
+    pub fn clear_route(&mut self) {
+        self.pacman.route.clear();
+    }
+
+    /// The ghost under `point` - the touch powers' hit test: any
+    /// live-bodied hunter within a generous radius of its body.
+    /// Bare eyes hurrying home cannot be grabbed.
+    pub fn ghost_at(&self, point: Vec2<Pixels>) -> Option<GhostKind> {
+        let reach = self.ghost_radius().as_f64() * 1.4;
+        self.ghosts
+            .iter()
+            .filter(|ghost| ghost.released && ghost.mode != GhostMode::Eaten)
+            .filter(|ghost| ghost.position(&self.arena, &self.maze).distance_f64(&point) < reach)
+            .min_by(|a, b| {
+                a.position(&self.arena, &self.maze)
+                    .distance_f64(&point)
+                    .partial_cmp(&b.position(&self.arena, &self.maze).distance_f64(&point))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|ghost| ghost.kind)
+    }
+
+    /// A finger pins `kind` in place (or lets go) - the touch-hold
+    /// power; ignored while the power is off.
+    pub fn hold_ghost(&mut self, kind: GhostKind, held: bool) {
+        if !self.config.ghost_hold.enabled() {
+            return;
+        }
+        if let Some(ghost) = self.ghosts.iter_mut().find(|ghost| ghost.kind == kind) {
+            ghost.held = held;
+        }
+    }
+
+    /// Flicks `kind` along `direction` - the ghost shoots off at
+    /// top speed for a moment before regrouping. Ignored while the
+    /// flick power is off.
+    pub fn flick_ghost(&mut self, kind: GhostKind, direction: Vec2<Pixels>) {
+        if !self.config.ghost_flick.enabled() || direction.magnitude_f64() < 1e-3 {
+            return;
+        }
+        if let Some(ghost) = self.ghosts.iter_mut().find(|ghost| ghost.kind == kind && ghost.mode != GhostMode::Eaten) {
+            ghost.held = false;
+            ghost.flick = Some((direction / direction.magnitude_f64(), FLICK_TIME));
+        }
+    }
+
+    /// Drops the level's decoy at `point` - the hunters chase the
+    /// lure instead of pacman for a moment. One per level, ignored
+    /// while the lure power is off.
+    pub fn drop_lure(&mut self, point: Vec2<Pixels>) {
+        if !self.config.ghost_lure.enabled() || self.lure_used {
+            return;
+        }
+        let node = self.arena.nearest_node(&self.maze, point);
+        if self.maze.node(node).ring.is_house() {
+            return;
+        }
+        self.lure = Some(Lure { node, left: LURE_TIME });
+        self.lure_used = true;
+    }
+
+    /// Opens (or refreshes) the touch portal between the two spots
+    /// nearest `a` and `b` - pacman stepping onto one end pops out
+    /// the other while the portal lives.
+    pub fn set_portal(&mut self, a: Vec2<Pixels>, b: Vec2<Pixels>) {
+        if !self.config.touch_portal.enabled() {
+            return;
+        }
+        let a = self.arena.nearest_node(&self.maze, a);
+        let b = self.arena.nearest_node(&self.maze, b);
+        if a == b || self.maze.node(a).ring.is_house() || self.maze.node(b).ring.is_house() {
+            return;
+        }
+        self.portal = Some(Portal { a, b, left: PORTAL_TIME });
+    }
+
+    /// The two-finger hold's flag - `step` dilates time while it is
+    /// set and the slow-motion power is on.
+    pub fn set_slowmo(&mut self, held: bool) {
+        self.slowmo = held;
     }
 
     /// Steers pacman towards a board point - the touch gesture: the
@@ -297,9 +435,14 @@ impl ParcmanEngine {
     }
 
     /// Advances the simulation by `dt` (clamped to [`MAX_STEP`]) and
-    /// drains the produced events.
+    /// drains the produced events. While the configured slow motion
+    /// holds, `dt` dilates - clocks, movement and animations all
+    /// slow together.
     pub fn step(&mut self, dt: Duration) -> Vec<GameEvent> {
-        let dt = dt.min(MAX_STEP);
+        let mut dt = dt.min(MAX_STEP);
+        if self.slowmo && self.config.slow_motion.enabled() && self.clock.phase == GamePhase::Playing {
+            dt = dt.mul_f64(SLOWMO_FACTOR);
+        }
         self.clock.elapsed += dt;
         self.generation += 1;
         let mut events = Vec::new();
@@ -383,6 +526,7 @@ impl ParcmanEngine {
                 alpha: self.portal_alpha(&ghost.mover),
                 wind: ghost.wind,
                 spin: if self.killer == Some(ghost.kind) { spin } else { Fraction::ZERO },
+                held: ghost.held,
             })
             .collect();
         // The uneaten dots as a bitmask - the renderer folds them
@@ -426,6 +570,13 @@ impl ParcmanEngine {
                 .collect(),
             demo_pill: self.demo.pill.map(|node| self.arena.node_position(self.maze.node(node))),
             demo_score: self.demo.score,
+            route: self.pacman.route.iter().map(|node| self.arena.node_position(self.maze.node(*node))).collect(),
+            lure: self.lure.map(|lure| self.arena.node_position(self.maze.node(lure.node))),
+            portal: self.portal.map(|portal| PortalEnds {
+                a: self.arena.node_position(self.maze.node(portal.a)),
+                b: self.arena.node_position(self.maze.node(portal.b)),
+            }),
+            slowmo: self.slowmo && self.config.slow_motion.enabled() && self.clock.phase == GamePhase::Playing,
         }
     }
 
@@ -477,6 +628,10 @@ impl ParcmanEngine {
         self.hunt.cycle = ModeCycles::default();
         self.hunt.frightened = Duration::ZERO;
         self.hunt.chain = 1;
+        // A fresh board re-arms the one-per-level powers.
+        self.lure = None;
+        self.lure_used = false;
+        self.portal = None;
     }
 
     /// Parks pacman on his spawn and the ghosts in the house with
@@ -573,6 +728,15 @@ impl ParcmanEngine {
             }
         }
         self.pacman_joy = self.pacman_joy.saturating_sub(dt);
+        // The touch powers' clocks: decoy and portal wind down.
+        if let Some(mut lure) = self.lure {
+            lure.left = lure.left.saturating_sub(dt);
+            self.lure = if lure.left.is_zero() { None } else { Some(lure) };
+        }
+        if let Some(mut portal) = self.portal {
+            portal.left = portal.left.saturating_sub(dt);
+            self.portal = if portal.left.is_zero() { None } else { Some(portal) };
+        }
         if !self.hunt.frightened.is_zero() {
             self.hunt.frightened = self.hunt.frightened.saturating_sub(dt);
             if self.hunt.frightened.is_zero() {
@@ -729,7 +893,7 @@ impl ParcmanEngine {
                 None => Mover::parked(node),
             };
         }
-        self.pacman.animate(dt);
+        self.pacman.animate(dt, !self.hunt.frightened.is_zero());
     }
 
     /// The schedule's mode for ghosts that are neither frightened
@@ -801,16 +965,26 @@ impl ParcmanEngine {
     fn move_pacman(&mut self, dt: Duration) {
         let speed = self.config.effective_pacman_speed().as_f64();
         // A parked pacman departs on the best-matching corridor once
-        // a steer exists - generous alignment keeps him running on a
-        // touch board rather than stalling against a wall.
-        if self.pacman.mover.at_node()
-            && let Some(desired) = self.pacman.desired
-            && let Some(exit) = self.best_exit(self.pacman.mover.node, desired, None, true, -0.5)
-        {
-            self.pacman.mover = Mover::depart(self.pacman.mover.node, exit.edge, exit.to);
+        // a steer exists - the drawn route outranks it, and the
+        // generous alignment keeps him running on a touch board
+        // rather than stalling against a wall.
+        if self.pacman.mover.at_node() {
+            let node = self.pacman.mover.node;
+            // The route owns the departure while it has waypoints -
+            // a dry queue falls back to the last steer.
+            let routed = !self.pacman.route.is_empty() && self.route_step(node);
+            if !routed
+                && let Some(desired) = self.pacman.desired
+                && let Some(exit) = self.best_exit(node, desired, None, true, -0.5)
+            {
+                self.pacman.mover = Mover::depart(node, exit.edge, exit.to);
+            }
         }
-        // Mid-edge: a strong reverse steer turns him on the spot.
+        // Mid-edge: a strong reverse steer turns him on the spot -
+        // but not while a drawn route owns the steering, or its
+        // back-tracking waypoints would ping-pong him on one node.
         if !self.pacman.mover.at_node()
+            && self.pacman.route.is_empty()
             && let Some(desired) = self.pacman.desired
             && self.pacman.mover.tangent(&self.arena, &self.maze).dot::<f64>(&desired) < REVERSE_THRESHOLD
         {
@@ -819,31 +993,85 @@ impl ParcmanEngine {
         let heading = self.pacman.mover.tangent(&self.arena, &self.maze);
         let arrived = self.pacman.mover.advance(&self.maze, &self.arena, speed * dt.as_secs_f64());
         if let Some(node) = arrived {
-            // Junction choice: the categorical intent re-derives
-            // its direction at this junction - an orbit keeps
-            // orbiting, a stale world vector cannot drift pacman
-            // off his ring. Arrival edges are fair game: a
-            // deliberate steer back U-turns him. Fallback: straight
-            // on, else park.
-            let node_position = self.arena.node_position(self.maze.node(node));
-            let desired = self
-                .pacman
-                .intent
-                .map(|intent| intent.direction_at(node_position, self.arena.center()))
-                .unwrap_or(heading);
-            self.pacman.mover = match self
-                .best_exit(node, desired, None, true, 0.15)
-                .or_else(|| self.best_exit(node, heading, self.pacman.mover.arrived_via, true, 0.15))
-            {
-                Some(exit) => Mover::depart(node, exit.edge, exit.to),
-                None => Mover::parked(node),
-            };
+            // A live touch portal folds the graph: stepping onto
+            // one end pops pacman out the other.
+            let node = self.portal.and_then(|portal| portal.other(node)).unwrap_or(node);
+            if !self.route_step(node) {
+                // Junction choice: the categorical intent re-derives
+                // its direction at this junction - an orbit keeps
+                // orbiting, a stale world vector cannot drift pacman
+                // off his ring. Arrival edges are fair game: a
+                // deliberate steer back U-turns him. Fallback:
+                // straight on, else park.
+                let node_position = self.arena.node_position(self.maze.node(node));
+                let desired = self
+                    .pacman
+                    .intent
+                    .map(|intent| intent.direction_at(node_position, self.arena.center()))
+                    .unwrap_or(heading);
+                self.pacman.mover = match self
+                    .best_exit(node, desired, None, true, 0.15)
+                    .or_else(|| self.best_exit(node, heading, self.pacman.mover.arrived_via, true, 0.15))
+                {
+                    Some(exit) => Mover::depart(node, exit.edge, exit.to),
+                    None => Mover::parked(node),
+                };
+            }
         }
-        self.pacman.animate(dt);
+        self.pacman.animate(dt, !self.hunt.frightened.is_zero());
+    }
+
+    /// The drawn route's junction step: drop `node` off the head
+    /// if pacman arrived on a waypoint, then depart toward the next
+    /// one's BFS first hop. `false` once the queue is dry or a
+    /// waypoint turns out unreachable - the normal junction choice
+    /// takes over again.
+    fn route_step(&mut self, node: NodeId) -> bool {
+        while self.pacman.route.front() == Some(&node) {
+            self.pacman.route.pop_front();
+        }
+        let Some(&waypoint) = self.pacman.route.front() else {
+            return false;
+        };
+        match self
+            .maze
+            .bfs_next(node, waypoint, true, true)
+            .and_then(|hop| self.maze.exits(node, true, true).find(|exit| exit.to == hop))
+        {
+            Some(exit) => {
+                self.pacman.mover = Mover::depart(node, exit.edge, exit.to);
+                true
+            }
+            None => {
+                self.pacman.route.pop_front();
+                false
+            }
+        }
     }
 
     /// A ghost's step: house release, travel, arrival decisions.
+    /// A held ghost struggles on the spot; a flicked one shoots
+    /// off along the flick's direction at top speed until the
+    /// impulse fades.
     fn move_ghost(&mut self, ghost: &mut Ghost, dt: Duration, blinky_pos: Vec2<Pixels>) {
+        if ghost.held {
+            return;
+        }
+        if let Some((dir, left)) = ghost.flick {
+            let left = left.saturating_sub(dt);
+            ghost.flick = if left.is_zero() { None } else { Some((dir, left)) };
+            let arrived = ghost
+                .mover
+                .advance(&self.maze, &self.arena, self.config.eaten_speed.as_f64() * dt.as_secs_f64());
+            // At every junction the flick's heading picks the
+            // best-aligned corridor, arrival edge included.
+            if (ghost.mover.at_node() || arrived.is_some())
+                && let Some(exit) = self.best_exit(ghost.mover.node, dir, None, false, -2.0)
+            {
+                ghost.mover = Mover::depart(ghost.mover.node, exit.edge, exit.to);
+            }
+            return;
+        }
         if !ghost.released {
             ghost.release_left = ghost.release_left.saturating_sub(dt);
             if !ghost.release_left.is_zero() {
@@ -907,7 +1135,7 @@ impl ParcmanEngine {
         }
         self.pacman.facing = RotationRad::new(self.pacman.facing.as_f64() + diff * blend);
         for index in 0..self.ghosts.len() {
-            let target = if self.ghosts[index].mover.at_node() {
+            let target = if self.ghosts[index].mover.at_node() || self.ghosts[index].held {
                 Vec2::ZERO
             } else {
                 self.ghosts[index].mover.tangent(&self.arena, &self.maze) * (self.ghost_speed(&self.ghosts[index]) / top)
@@ -970,8 +1198,12 @@ impl ParcmanEngine {
     }
 
     /// The chase target of `ghost`'s kind - the classic strategies
-    /// adapted to the circular board.
+    /// adapted to the circular board. A live lure outranks them
+    /// all: the hunters smell the decoy instead.
     fn ghost_target(&self, ghost: &Ghost, blinky_pos: Vec2<Pixels>) -> NodeId {
+        if let Some(lure) = self.lure {
+            return lure.node;
+        }
         let pacman_node = self.pacman_node();
         let pacman_pos = self.pacman.position(&self.arena, &self.maze);
         match ghost.kind {
@@ -1062,6 +1294,8 @@ impl ParcmanEngine {
             match mode {
                 GhostMode::Frightened => {
                     ghost.mode = GhostMode::Eaten;
+                    ghost.held = false;
+                    ghost.flick = None;
                     let points = Score(self.config.ghost_chain_base.0 << (self.hunt.chain - 1).min(4));
                     self.hunt.chain += 1;
                     self.run.score.add(points);
@@ -1095,6 +1329,7 @@ mod tests {
     use parcman_model::GamePhase;
     use parcman_model::GhostCount;
     use parcman_model::Lives;
+    use parcman_model::RouteDrawing;
     use parcman_model::Score;
     use smearor_commons_geometry::Vec2;
     use std::time::Duration;
@@ -1216,6 +1451,82 @@ mod tests {
         // A press ends the show and starts a real run.
         engine.press();
         assert_eq!(engine.phase(), GamePhase::Ready);
+    }
+
+    #[test]
+    fn pacman_follows_a_drawn_route() {
+        let mut engine = engine();
+        engine.update_config(|config| config.route_drawing = RouteDrawing::On);
+        engine.press();
+        for _ in 0..20 {
+            play(&mut engine, 0.5);
+            if engine.phase() == GamePhase::Playing {
+                break;
+            }
+        }
+        assert_eq!(engine.phase(), GamePhase::Playing);
+        // A waypoint across the board from his nose.
+        let pacman_pos = engine.snapshot().pacman.position;
+        let maze = engine.maze().clone();
+        let arena = *engine.arena();
+        let Some(target) = maze
+            .nodes()
+            .iter()
+            .filter(|node| !node.ring.is_house())
+            .map(|node| arena.node_position(*node))
+            .max_by(|a, b| {
+                a.distance_f64(&pacman_pos)
+                    .partial_cmp(&b.distance_f64(&pacman_pos))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        else {
+            panic!("the maze must have nodes");
+        };
+        engine.route_to(target);
+        assert!(!engine.snapshot().route.is_empty(), "the route must queue the waypoint");
+        // He must reach - or pass through - the waypoint's node.
+        let mut reached = false;
+        for _ in 0..40 {
+            play(&mut engine, 0.25);
+            if engine.phase() != GamePhase::Playing {
+                break;
+            }
+            if engine.snapshot().pacman.position.distance_f64(&target) < arena.corridor().as_f64() {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "pacman must follow the drawn route to the waypoint");
+    }
+
+    #[test]
+    fn a_steer_or_clear_abandons_the_route() {
+        let mut engine = engine();
+        engine.update_config(|config| config.route_drawing = RouteDrawing::On);
+        engine.press();
+        play(&mut engine, 3.0);
+        // Queue a waypoint anywhere off his node, then let a panic
+        // steer abandon it.
+        let pos = engine.snapshot().pacman.position;
+        let arena = *engine.arena();
+        let maze = engine.maze().clone();
+        let Some(target) = maze
+            .nodes()
+            .iter()
+            .filter(|node| !node.ring.is_house())
+            .map(|node| arena.node_position(*node))
+            .find(|point| point.distance_f64(&pos) > arena.corridor().as_f64() * 2.0)
+        else {
+            panic!("the maze must have a node off pacman's");
+        };
+        engine.route_to(target);
+        assert!(!engine.snapshot().route.is_empty());
+        engine.steer(Vec2::new(0.0, 1.0));
+        assert!(engine.snapshot().route.is_empty(), "a steer must clear the route");
+        engine.route_to(target);
+        assert!(!engine.snapshot().route.is_empty());
+        engine.clear_route();
+        assert!(engine.snapshot().route.is_empty(), "clear_route must empty the queue");
     }
 
     #[test]

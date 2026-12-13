@@ -10,6 +10,7 @@ use crate::nodes::hud::append_banner;
 use crate::nodes::hud::append_demo_score;
 use crate::nodes::hud::append_hud;
 use crate::nodes::pacman::append_pacman;
+use crate::nodes::powers::append_powers;
 use gtk4::Snapshot;
 use gtk4::graphene;
 use gtk4::prelude::*;
@@ -30,6 +31,7 @@ pub fn append_dynamic(snapshot: &Snapshot, stashed: &Stashed) {
     append_dots(&mut target, stashed);
     append_energizers(&mut target, stashed);
     append_demo_pill(&mut target, stashed);
+    append_powers(&mut target, stashed);
     append_pacman(&mut target, stashed);
     for ghost in &stashed.snapshot.ghosts {
         append_ghost(&mut target, ghost, stashed.snapshot.anim, stashed.troll_hair, &stashed.arena, stashed.maze.as_ref());

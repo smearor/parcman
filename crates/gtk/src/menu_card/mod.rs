@@ -2,8 +2,10 @@
 //! [`FloatingBoard`] card.
 
 mod card_shared;
+mod ghosts;
 mod menu_handles;
 mod sound;
+mod tuning;
 
 pub use card_shared::CardShared;
 pub use menu_handles::MenuHandles;
@@ -28,14 +30,21 @@ use gtk4::ToggleButton;
 use gtk4::Widget;
 use gtk4::prelude::*;
 use parcman_engine::ParcmanEngine;
-use parcman_model::DeadReset;
-use parcman_model::GhostPortals;
-use parcman_model::TrollHair;
+use parcman_model::GameConfig;
 use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Fraction;
 use std::cell::RefCell;
 use std::rc::Rc;
 use tracing::warn;
+
+/// A touch power's config setter - boxed for the powers table.
+type PowerSetter = std::boxed::Box<dyn Fn(&mut GameConfig, usize)>;
+
+/// Boxes one power's config setter - `gtk4::Box` shadows the
+/// standard `Box` in this module.
+fn power_setter(set: impl Fn(&mut GameConfig, usize) + 'static) -> PowerSetter {
+    std::boxed::Box::new(set)
+}
 
 /// Builds the menu card on `board` and returns the live handles.
 pub fn build(board: &FloatingBoard, engine: Rc<RefCell<ParcmanEngine>>, shared: Rc<CardShared>) -> MenuHandles {
@@ -53,6 +62,8 @@ pub fn build(board: &FloatingBoard, engine: Rc<RefCell<ParcmanEngine>>, shared: 
 
     let notebook = Notebook::new();
     notebook.append_page(&game_page(engine.clone(), &shared), Some(&Label::new(Some(&l10n().message("tab-game")))));
+    notebook.append_page(&ghosts::ghosts_page(engine.clone(), &shared), Some(&Label::new(Some(&l10n().message("tab-ghosts")))));
+    notebook.append_page(&tuning::tuning_page(engine.clone(), &shared), Some(&Label::new(Some(&l10n().message("tab-tuning")))));
     notebook.append_page(&display_page(&shared), Some(&Label::new(Some(&l10n().message("tab-display")))));
     notebook.append_page(&sound::sound_page(&shared), Some(&Label::new(Some(&l10n().message("tab-sound")))));
     content.append(&notebook);
@@ -119,60 +130,6 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
     });
     page.append(&new_run);
 
-    let count_options = ["1", "2", "3", "4"].map(String::from);
-    page.append(&toggle_group(
-        &l10n().message("ghost-count"),
-        &count_options,
-        engine.borrow().config().ghost_count.clamped().0.saturating_sub(1) as usize,
-        {
-            let engine = engine.clone();
-            let shared = shared.clone();
-            move |index| {
-                engine
-                    .borrow_mut()
-                    .update_config(|config| config.ghost_count = parcman_model::GhostCount((index + 1) as u8));
-                shared.needs_frame.set(true);
-                (shared.persist)();
-            }
-        },
-    ));
-
-    let portal_options = [l10n().message("portal-off"), l10n().message("portal-on"), l10n().message("portal-dynamic")];
-    let portal_index = engine.borrow().config().ghost_portals.index();
-    page.append(&toggle_group(&l10n().message("ghost-portals"), &portal_options, portal_index, {
-        let engine = engine.clone();
-        let shared = shared.clone();
-        move |index| {
-            engine.borrow_mut().update_config(|config| config.ghost_portals = GhostPortals::at(index));
-            shared.needs_frame.set(true);
-            (shared.persist)();
-        }
-    }));
-
-    let hair_options = [l10n().message("portal-off"), l10n().message("portal-on")];
-    let hair_index = engine.borrow().config().troll_hair.index();
-    page.append(&toggle_group(&l10n().message("ghost-hair"), &hair_options, hair_index, {
-        let engine = engine.clone();
-        let shared = shared.clone();
-        move |index| {
-            engine.borrow_mut().update_config(|config| config.troll_hair = TrollHair::at(index));
-            shared.needs_frame.set(true);
-            (shared.persist)();
-        }
-    }));
-
-    let reset_options = [l10n().message("reset-house"), l10n().message("reset-field")];
-    let reset_index = engine.borrow().config().dead_reset.index();
-    page.append(&toggle_group(&l10n().message("dead-reset"), &reset_options, reset_index, {
-        let engine = engine.clone();
-        let shared = shared.clone();
-        move |index| {
-            engine.borrow_mut().update_config(|config| config.dead_reset = DeadReset::at(index));
-            shared.needs_frame.set(true);
-            (shared.persist)();
-        }
-    }));
-
     let input_options = [l10n().message("input-auto"), l10n().message("input-touch"), l10n().message("input-tangibles")];
     let input_index = shared.input_mode.get().index();
     page.append(&toggle_group(&l10n().message("input-mode"), &input_options, input_index, {
@@ -189,15 +146,6 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
         let shared = shared.clone();
         move |value| {
             engine.borrow_mut().update_config(|config| config.pacman_speed_factor = Fraction::new(value));
-            shared.needs_frame.set(true);
-            (shared.persist)();
-        }
-    }));
-    page.append(&slider(&l10n().message("speed-ghost"), 0.4..=2.0, engine.borrow().config().ghost_speed_factor.as_f64(), {
-        let engine = engine.clone();
-        let shared = shared.clone();
-        move |value| {
-            engine.borrow_mut().update_config(|config| config.ghost_speed_factor = Fraction::new(value));
             shared.needs_frame.set(true);
             (shared.persist)();
         }

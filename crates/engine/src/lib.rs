@@ -10,8 +10,10 @@
 mod engine;
 mod engine_error;
 mod ghost;
+mod lure;
 mod mover;
 mod pacman;
+mod portal;
 mod snapshot;
 mod state;
 mod travel_intent;
@@ -24,5 +26,6 @@ pub use pacman::MOUTH_MAX;
 pub use pacman::Pacman;
 pub use snapshot::GhostPose;
 pub use snapshot::PacmanPose;
+pub use snapshot::PortalEnds;
 pub use snapshot::Snapshot;
 pub use travel_intent::TravelIntent;

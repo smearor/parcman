@@ -27,6 +27,12 @@ pub struct Ghost {
     /// The smoothed travel wind - chases the travel tangent scaled
     /// by the speed fraction; the renderer trails the hair off it.
     pub wind: Vec2<Pixels>,
+    /// Whether a finger pins the ghost in place - the beginner's
+    /// grip; held ghosts struggle on the spot instead of hunting.
+    pub held: bool,
+    /// The flick's impulse - direction and remaining time while
+    /// the flicked ghost shoots off before regrouping.
+    pub flick: Option<(Vec2<Pixels>, Duration)>,
 }
 
 impl Ghost {
@@ -40,6 +46,8 @@ impl Ghost {
             released: false,
             release_left,
             wind: Vec2::ZERO,
+            held: false,
+            flick: None,
         }
     }
 

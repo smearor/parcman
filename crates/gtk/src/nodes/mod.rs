@@ -13,6 +13,7 @@ mod ghost;
 mod hud;
 mod pacman;
 pub(crate) mod paths;
+mod powers;
 mod stashed;
 mod text;
 mod text_ring;

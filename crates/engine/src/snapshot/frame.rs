@@ -2,6 +2,7 @@
 
 use crate::GhostPose;
 use crate::PacmanPose;
+use crate::snapshot::PortalEnds;
 use parcman_model::Fraction;
 use parcman_model::GamePhase;
 use parcman_model::Level;
@@ -53,4 +54,14 @@ pub struct Snapshot {
     /// The pills the demo pacman ate - the trailing scoreboard
     /// shows it during the intermission.
     pub demo_score: Score,
+    /// The drawn route's remaining waypoints in pixels - the
+    /// renderer trails the line pacman will still run.
+    pub route: Vec<Vec2<Pixels>>,
+    /// The live decoy's position - `None` while no lure pulls the
+    /// hunters.
+    pub lure: Option<Vec2<Pixels>>,
+    /// The touch portal's open ends - `None` while none is open.
+    pub portal: Option<PortalEnds>,
+    /// Whether the two-finger slow motion dilates time this tick.
+    pub slowmo: bool,
 }

@@ -2,10 +2,16 @@
 
 use crate::DeadReset;
 use crate::GhostCount;
+use crate::GhostFlick;
+use crate::GhostHold;
+use crate::GhostLure;
 use crate::GhostPortals;
 use crate::Lives;
 use crate::ModeCycles;
+use crate::RouteDrawing;
 use crate::Score;
+use crate::SlowMotion;
+use crate::TouchPortal;
 use crate::TrollHair;
 use serde::Deserialize;
 use serde::Serialize;
@@ -69,6 +75,22 @@ pub struct GameConfig {
     /// (the arcade way), or just pacman onto a fair field spawn
     /// while the hunters keep roaming.
     pub dead_reset: DeadReset,
+    /// Whether a finger may pin a ghost in place - the beginner's
+    /// grip, holding the hunter until the touch lets go.
+    pub ghost_hold: GhostHold,
+    /// Whether a held touch drops a decoy pulling the hunters
+    /// toward it - one lure per level.
+    pub ghost_lure: GhostLure,
+    /// Whether a dragged finger lays down a route pacman follows -
+    /// off, a touch steers him with the classic pulled string.
+    pub route_drawing: RouteDrawing,
+    /// Whether two simultaneous touches open a temporary portal
+    /// between their spots.
+    pub touch_portal: TouchPortal,
+    /// Whether a two-finger hold dilates time on the board.
+    pub slow_motion: SlowMotion,
+    /// Whether a swipe across a ghost flicks it away.
+    pub ghost_flick: GhostFlick,
     /// The score awarding an extra life - once per run.
     pub extra_life_at: Score,
     /// The base points of a ghost chain - each frightened ghost
@@ -124,6 +146,12 @@ impl Default for GameConfig {
             ghost_portals: GhostPortals::default(),
             troll_hair: TrollHair::default(),
             dead_reset: DeadReset::default(),
+            ghost_hold: GhostHold::default(),
+            ghost_lure: GhostLure::default(),
+            route_drawing: RouteDrawing::default(),
+            touch_portal: TouchPortal::default(),
+            slow_motion: SlowMotion::default(),
+            ghost_flick: GhostFlick::default(),
             extra_life_at: Score(10_000),
             ghost_chain_base: Score(200),
             dot_points: Score(10),

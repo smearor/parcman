@@ -41,4 +41,6 @@ pub struct GhostPose {
     /// counts up so the renderer can stop, blacken, twirl and
     /// recolor it.
     pub spin: Fraction,
+    /// Whether a finger pins the ghost - the renderer shakes it.
+    pub held: bool,
 }

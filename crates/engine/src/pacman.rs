@@ -10,6 +10,7 @@ use parcman_model::NodeId;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
+use std::collections::VecDeque;
 use std::f64::consts::FRAC_PI_3;
 use std::time::Duration;
 
@@ -19,6 +20,10 @@ pub const REVERSE_THRESHOLD: f64 = -0.5;
 
 /// The mouth cycle rate in radians per second of movement.
 const MOUTH_RATE: f64 = 9.0;
+
+/// The energized mouth's tempo - the powered chew is a slow,
+/// menacing grind at half speed.
+const MOUTH_POWER_RATE: f64 = 4.5;
 
 /// The widest the mouth opens - the classic ~60 degree wedge.
 pub const MOUTH_MAX: f64 = FRAC_PI_3;
@@ -35,6 +40,11 @@ pub struct Pacman {
     /// The categorical reading of `desired` - the junction choice
     /// consults this, so a ring course stays a ring course.
     pub intent: Option<TravelIntent>,
+    /// The drawn route's waypoints - nodes the finger traced;
+    /// consumed head-first at every junction while it lasts.
+    /// Overrides `intent` until it runs out or a manual steer
+    /// clears it.
+    pub route: VecDeque<NodeId>,
     /// The mouth cycle phase - advances while moving.
     pub mouth_phase: RotationRad,
     /// Whether pacman is alive - the death phase animates him out.
@@ -55,6 +65,7 @@ impl Pacman {
             mover: Mover::parked(node),
             desired: None,
             intent: None,
+            route: VecDeque::new(),
             mouth_phase: RotationRad::ZERO,
             alive: true,
             wind: Vec2::ZERO,
@@ -85,10 +96,12 @@ impl Pacman {
     }
 
     /// Advances the mouth cycle by `dt` while `moving` - parked
-    /// pacman keeps his mouth as is.
-    pub fn animate(&mut self, dt: Duration) {
+    /// pacman keeps his mouth as is, and an energized one chews at
+    /// half tempo.
+    pub fn animate(&mut self, dt: Duration, powered: bool) {
         if !self.mover.at_node() {
-            self.mouth_phase += RotationRad::new(dt.as_secs_f64() * MOUTH_RATE);
+            let rate = if powered { MOUTH_POWER_RATE } else { MOUTH_RATE };
+            self.mouth_phase += RotationRad::new(dt.as_secs_f64() * rate);
         }
     }
 }

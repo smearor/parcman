@@ -13,12 +13,14 @@ use smearor_commons_color::Alpha;
 use smearor_commons_drawing::CairoTarget;
 use smearor_commons_drawing::DrawPrimitiveOps;
 use smearor_commons_drawing::FillCircle;
+use smearor_commons_drawing::FillPolygon;
 use smearor_commons_drawing::StrokeArc;
 use smearor_commons_drawing::StrokeCircle;
 use smearor_commons_geometry::Arc;
 use smearor_commons_geometry::Circle;
 use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
+use smearor_commons_geometry::Polygon;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::f64::consts::FRAC_PI_2;
@@ -56,7 +58,9 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
     }
     let heading = pose.heading;
     let half_mouth = RotationRad::new(openness.as_f64() * MOUTH_MAX);
-    let color = crate::palette::smearor(AccentColor::SelectiveYellow);
+    // Energized he turns predator-pink and grows a maw of teeth.
+    let powered = pose.power > Fraction::ZERO;
+    let color = crate::palette::smearor(if powered { AccentColor::MexicanPink } else { AccentColor::SelectiveYellow });
     let ctx = target.context();
     sector_path(ctx, pose.position, Distance::new(radius), heading + half_mouth, heading - half_mouth + RotationRad::new(TAU));
     color.apply_alpha(ctx, pose.alpha);
@@ -72,15 +76,18 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
             ))
             .ok();
         append_face(target, pose.position, radius, heading, pose.joy, pose.alpha);
+        if powered {
+            append_teeth(target, &pose, radius, half_mouth);
+        }
         if stashed.troll_hair {
             // The troll hair sits on his head's top - it turns
             // with him (left of his mouth, icon-consistent) and
             // sways on its own phase beside the ghosts'. While
-            // energized it glows hot and bleaches as the power
-            // runs out - the hairstyle doubles as the energizer's
-            // timer.
-            let color = if pose.power > Fraction::ZERO {
-                Board::EYE_WHITE.lerp(&Board::ENERGIZER, pose.power.as_f64())
+            // energized it runs cold blue, fading back to pink as
+            // the power drains - the hairstyle doubles as the
+            // energizer's timer.
+            let color = if powered {
+                crate::palette::smearor(AccentColor::MexicanPink).lerp(&crate::palette::smearor(AccentColor::CelestialBlue), pose.power.as_f64())
             } else {
                 crate::palette::smearor(AccentColor::MexicanPink)
             };
@@ -150,6 +157,28 @@ fn append_lives_ring(target: &mut CairoTarget, pose: &PacmanPose, lives: u8, blo
         sector_path(ctx, at, mini, mouth + RotationRad::new(0.5), mouth - RotationRad::new(0.5) + RotationRad::new(TAU));
         color.apply_alpha(ctx, pose.alpha * bloom);
         ctx.fill().ok();
+    }
+}
+
+/// The energized maw's teeth - white fangs lining both lips of
+/// the mouth wedge, shrinking back in as the jaw closes.
+fn append_teeth(target: &mut CairoTarget, pose: &PacmanPose, radius: f64, half_mouth: RotationRad) {
+    let length = radius * 0.16 * pose.mouth.as_f64();
+    let half = radius * 0.075;
+    for lip in [-1.0, 1.0] {
+        let edge = pose.heading + half_mouth * Fraction::new(lip);
+        // The upper lip's fangs tilt clockwise into the wedge, the
+        // lower lip's counter-clockwise.
+        let inward = Vec2::<Pixels>::from_polar(1.0, edge - RotationRad::new(FRAC_PI_2 * lip));
+        for distance in [0.55, 0.82] {
+            let along = radius * distance;
+            let base_a = pose.position + Vec2::<Pixels>::from_polar(along - half, edge);
+            let base_b = pose.position + Vec2::<Pixels>::from_polar(along + half, edge);
+            let apex = pose.position + Vec2::<Pixels>::from_polar(along, edge) + inward * length;
+            target
+                .fill_polygon(FillPolygon::new(Polygon::from(vec![base_a, apex, base_b]), Board::EYE_WHITE, pose.alpha))
+                .ok();
+        }
     }
 }
 

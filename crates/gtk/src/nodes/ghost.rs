@@ -128,11 +128,18 @@ pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Dur
         up = up.rotated(RotationRad::new(turn * TAU));
     }
     let up_angle = up.direction();
-    let (left, right) = eye_centers(pose.position, up, r);
+    // A held ghost struggles in the grip - it shudders sideways.
+    let position = if pose.held {
+        let side = Vec2::<Pixels>::new(-up.y, up.x);
+        pose.position + side * ((anim.as_secs_f64() * 30.0).sin() * r * 0.09)
+    } else {
+        pose.position
+    };
+    let (left, right) = eye_centers(position, up, r);
     if pose.mode != GhostMode::Eaten {
         let ctx = target.context();
         ctx.save().ok();
-        ctx.translate(pose.position.x, pose.position.y);
+        ctx.translate(position.x, position.y);
         ctx.rotate(up_angle.as_f64() + FRAC_PI_2);
         ghost_path(ctx, r);
         if spin > 0.0 {
@@ -155,7 +162,7 @@ pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Dur
             crate::nodes::troll_hair::append_troll_hair(
                 target,
                 &crate::nodes::TrollHairSpec {
-                    base: pose.position + up * (1.25 * r),
+                    base: position + up * (1.25 * r),
                     r: pose.radius,
                     anim,
                     phase: RotationRad::new(pose.kind.index() as f64 * 1.3),
