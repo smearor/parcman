@@ -26,4 +26,11 @@ pub struct PacmanPose {
     /// The joy expression's remaining time - set when pacman gulps
     /// a ghost, `0` for his regular look.
     pub joy: Fraction,
+    /// The smoothed travel wind - direction plus speed fraction of
+    /// the board's top speed; the troll hair trails and sways off
+    /// it, and a parked pacman lets it droop.
+    pub wind: Vec2<Pixels>,
+    /// The energized time left as a fraction of its duration - the
+    /// troll hair bleaches as it runs out, `0` unpowered.
+    pub power: Fraction,
 }

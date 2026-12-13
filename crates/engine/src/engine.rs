@@ -7,6 +7,7 @@
 //! maze, the frightened ghosts' choices and the release order all
 //! derive from the level's [`MazeSpec::seed`].
 
+use std::f64::consts::{PI, TAU};
 use crate::EngineError;
 use crate::Ghost;
 use crate::Pacman;
@@ -45,6 +46,7 @@ use parcman_model::Score;
 use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
+use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::time::Duration;
 use tracing::debug;
@@ -73,6 +75,14 @@ const INTERMISSION_DELAY: Duration = Duration::from_secs(5);
 /// How long pacman waits after his demo spawn before the first
 /// pill appears.
 const DEMO_SPAWN_PAUSE: Duration = Duration::from_millis(500);
+
+/// The hair wind's smoothing time constant in seconds - ~0.2 s
+/// gives the troll hair its trailing whip without looking laggy.
+const WIND_TAU: f64 = 0.22;
+
+/// Pacman's facing smoothing in seconds - ~0.1 s turns the
+/// direction snaps into a quick, readable swivel.
+const FACE_TAU: f64 = 0.12;
 
 /// The headless parcman simulation.
 pub struct ParcmanEngine {
@@ -323,6 +333,7 @@ impl ParcmanEngine {
             }
             GamePhase::Playing => self.play(dt, &mut events),
         }
+        self.breeze(dt);
         events
     }
 
@@ -340,6 +351,7 @@ impl ParcmanEngine {
                 frightened_left: self.hunt.frightened,
                 in_house: !ghost.released && ghost.mode != GhostMode::Eaten,
                 alpha: self.portal_alpha(&ghost.mover),
+                wind: ghost.wind,
             })
             .collect();
         // The uneaten dots as a bitmask - the renderer folds them
@@ -356,12 +368,16 @@ impl ParcmanEngine {
             anim: self.clock.elapsed,
             pacman: PacmanPose {
                 position: self.pacman.position(&self.arena, &self.maze),
-                heading: self.pacman.heading(&self.arena, &self.maze),
+                heading: self.pacman.facing,
                 mouth: self.pacman.mouth(),
                 radius: self.pacman_radius(),
                 alive: self.pacman.alive,
                 alpha: self.portal_alpha(&self.pacman.mover),
                 joy: Fraction::new((self.pacman_joy.as_secs_f64() / 0.9).clamp(0.0, 1.0)),
+                wind: self.pacman.wind,
+                power: Fraction::new(
+                    (self.hunt.frightened.as_secs_f64() / self.config.frightened_duration.mul_f64(self.level_fright_factor()).as_secs_f64()).clamp(0.0, 1.0),
+                ),
             },
             ghosts,
             score: self.run.score,
@@ -450,6 +466,7 @@ impl ParcmanEngine {
         if let Some(desired) = self.pacman.desired {
             self.pacman.intent = Some(TravelIntent::of(desired, self.arena.node_position(self.maze.node(spawn)), self.arena.center()));
         }
+        self.pacman.facing = self.pacman.heading(&self.arena, &self.maze);
         let count = usize::from(self.config.ghost_count.clamped().0);
         self.ghosts = GhostKind::ALL
             .iter()
@@ -772,11 +789,7 @@ impl ParcmanEngine {
         {
             ghost.mover = Mover::depart(ghost.mover.node, exit.edge, exit.to);
         }
-        let speed = match self.effective_mode(ghost) {
-            GhostMode::Frightened => self.config.frightened_speed.as_f64(),
-            GhostMode::Eaten => self.config.eaten_speed.as_f64(),
-            _ => self.config.effective_ghost_speed().as_f64() * self.level_ghost_factor(),
-        };
+        let speed = self.ghost_speed(ghost);
         let arrived = ghost.mover.advance(&self.maze, &self.arena, speed * dt.as_secs_f64());
         if let Some(node) = arrived {
             if node == NodeId::HOUSE && ghost.mode == GhostMode::Eaten {
@@ -788,6 +801,51 @@ impl ParcmanEngine {
             if let Some(exit) = self.ghost_departure(ghost, blinky_pos) {
                 ghost.mover = Mover::depart(node, exit.edge, exit.to);
             }
+        }
+    }
+
+    /// A ghost's travel speed for its effective mode - frightened
+    /// creeps, eaten eyes rush home, hunters follow the level's
+    /// speed factor.
+    fn ghost_speed(&self, ghost: &Ghost) -> f64 {
+        match self.effective_mode(ghost) {
+            GhostMode::Frightened => self.config.frightened_speed.as_f64(),
+            GhostMode::Eaten => self.config.eaten_speed.as_f64(),
+            _ => self.config.effective_ghost_speed().as_f64() * self.level_ghost_factor(),
+        }
+    }
+
+    /// The hair wind: each body's travel direction and speed
+    /// fraction of the board's top speed, smoothed so the renderer
+    /// trails and sways the troll hair off it - parked bodies let
+    /// it decay and droop.
+    fn breeze(&mut self, dt: Duration) {
+        let blend = 1.0 - (-dt.as_secs_f64() / WIND_TAU).exp();
+        let top = self.config.eaten_speed.as_f64().max(1.0);
+        let target = if self.pacman.mover.at_node() {
+            Vec2::ZERO
+        } else {
+            self.pacman.mover.tangent(&self.arena, &self.maze) * (self.config.effective_pacman_speed().as_f64() / top)
+        };
+        self.pacman.wind = self.pacman.wind + (target - self.pacman.wind) * blend;
+        // The render facing chases the heading along the shortest
+        // arc - turnabouts animate instead of snapping.
+        let blend = 1.0 - (-dt.as_secs_f64() / FACE_TAU).exp();
+        let target = self.pacman.heading(&self.arena, &self.maze).as_f64();
+        let mut diff = (target - self.pacman.facing.as_f64()) % TAU;
+        if diff > PI {
+            diff -= TAU;
+        } else if diff < -PI {
+            diff += TAU;
+        }
+        self.pacman.facing = RotationRad::new(self.pacman.facing.as_f64() + diff * blend);
+        for index in 0..self.ghosts.len() {
+            let target = if self.ghosts[index].mover.at_node() {
+                Vec2::ZERO
+            } else {
+                self.ghosts[index].mover.tangent(&self.arena, &self.maze) * (self.ghost_speed(&self.ghosts[index]) / top)
+            };
+            self.ghosts[index].wind = self.ghosts[index].wind + (target - self.ghosts[index].wind) * blend;
         }
     }
 

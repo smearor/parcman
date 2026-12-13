@@ -39,6 +39,13 @@ pub struct Pacman {
     pub mouth_phase: RotationRad,
     /// Whether pacman is alive - the death phase animates him out.
     pub alive: bool,
+    /// The smoothed travel wind - chases the travel tangent scaled
+    /// by the speed fraction; the renderer trails his hair off it.
+    pub wind: Vec2<Pixels>,
+    /// The smoothed render heading - chases [`heading`](Self::heading)
+    /// along the shortest arc so direction changes animate instead
+    /// of snapping.
+    pub facing: RotationRad,
 }
 
 impl Pacman {
@@ -50,6 +57,8 @@ impl Pacman {
             intent: None,
             mouth_phase: RotationRad::ZERO,
             alive: true,
+            wind: Vec2::ZERO,
+            facing: RotationRad::ZERO,
         }
     }
 

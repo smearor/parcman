@@ -31,4 +31,8 @@ pub struct GhostPose {
     /// The portal transit fade - opaque everywhere, dips to
     /// transparent at the teleport's midpoint.
     pub alpha: Alpha,
+    /// The smoothed travel wind - direction plus speed fraction of
+    /// the board's top speed; the troll hair trails and sways off
+    /// it, and a parked ghost lets it droop.
+    pub wind: Vec2<Pixels>,
 }

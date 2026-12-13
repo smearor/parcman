@@ -32,7 +32,7 @@ pub fn append_dynamic(snapshot: &Snapshot, stashed: &Stashed) {
     append_demo_pill(&mut target, stashed);
     append_pacman(&mut target, stashed);
     for ghost in &stashed.snapshot.ghosts {
-        append_ghost(&mut target, ghost, stashed.snapshot.anim, stashed.troll_hair);
+        append_ghost(&mut target, ghost, stashed.snapshot.anim, stashed.troll_hair, stashed.arena.center());
     }
     // The intermission's pacman drags his demo score behind him.
     if stashed.snapshot.phase == GamePhase::Intermission {

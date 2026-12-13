@@ -17,6 +17,8 @@ mod stashed;
 mod text;
 mod text_ring;
 mod troll_hair;
+mod troll_hair_spec;
 
 pub use dynamic::append_dynamic;
 pub use stashed::Stashed;
+pub(crate) use troll_hair_spec::TrollHairSpec;

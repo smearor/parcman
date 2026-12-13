@@ -24,6 +24,9 @@ pub struct Ghost {
     pub released: bool,
     /// The remaining wait inside the house before release.
     pub release_left: Duration,
+    /// The smoothed travel wind - chases the travel tangent scaled
+    /// by the speed fraction; the renderer trails the hair off it.
+    pub wind: Vec2<Pixels>,
 }
 
 impl Ghost {
@@ -36,6 +39,7 @@ impl Ghost {
             mode: GhostMode::Scatter,
             released: false,
             release_left,
+            wind: Vec2::ZERO,
         }
     }
 

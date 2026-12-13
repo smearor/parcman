@@ -20,6 +20,7 @@ use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
+use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
 
 /// Appends pacman - a sector cut out of the disc is the classic
@@ -65,12 +66,31 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
             .ok();
         append_face(target, pose.position, radius, heading, pose.joy, pose.alpha);
         if stashed.troll_hair {
-            // The troll hair sits on his head's top - it stays up
-            // whatever direction the mouth faces, swaying on its
-            // own phase beside the ghosts'.
-            let base = Vec2::new(pose.position.x, pose.position.y - radius);
-            let color = crate::palette::smearor(AccentColor::MexicanPink);
-            crate::nodes::troll_hair::append_troll_hair(target, base, Distance::new(radius), stashed.snapshot.anim, RotationRad::new(0.6), color, pose.alpha);
+            // The troll hair sits on his head's top - it turns
+            // with him (left of his mouth, icon-consistent) and
+            // sways on its own phase beside the ghosts'. While
+            // energized it glows hot and bleaches as the power
+            // runs out - the hairstyle doubles as the energizer's
+            // timer.
+            let color = if pose.power > Fraction::ZERO {
+                Board::EYE_WHITE.lerp(&Board::ENERGIZER, pose.power.as_f64())
+            } else {
+                crate::palette::smearor(AccentColor::MexicanPink)
+            };
+            let up = Vec2::<Pixels>::from_polar(1.0, RotationRad::new(heading - FRAC_PI_2));
+            crate::nodes::troll_hair::append_troll_hair(
+                target,
+                &crate::nodes::TrollHairSpec {
+                    base: pose.position + up * radius,
+                    r: Distance::new(radius),
+                    anim: stashed.snapshot.anim,
+                    phase: RotationRad::new(0.6),
+                    up,
+                    wind: pose.wind,
+                    color,
+                    alpha: pose.alpha,
+                },
+            );
         }
     }
 }
@@ -98,9 +118,19 @@ pub(crate) fn append_joy(target: &mut CairoTarget, stashed: &Stashed) {
     if stashed.troll_hair {
         // The celebration keeps the hair - it stays up through
         // the pirouettes.
-        let base = Vec2::new(center.x, center.y - radius);
-        let color = crate::palette::smearor(AccentColor::MexicanPink);
-        crate::nodes::troll_hair::append_troll_hair(target, base, Distance::new(radius), stashed.snapshot.anim, RotationRad::new(0.6), color, Alpha::OPAQUE);
+        crate::nodes::troll_hair::append_troll_hair(
+            target,
+            &crate::nodes::TrollHairSpec {
+                base: Vec2::new(center.x, center.y - radius),
+                r: Distance::new(radius),
+                anim: stashed.snapshot.anim,
+                phase: RotationRad::new(0.6),
+                up: Vec2::new(0.0, -1.0),
+                wind: Vec2::ZERO,
+                color: crate::palette::smearor(AccentColor::MexicanPink),
+                alpha: Alpha::OPAQUE,
+            },
+        );
     }
 }
 

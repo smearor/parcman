@@ -17,6 +17,7 @@ use smearor_commons_geometry::Circle;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
+use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
 use std::time::Duration;
 
@@ -70,45 +71,67 @@ fn body_color(pose: &GhostPose) -> Color<f64> {
 
 /// The eye offset - two white ovals ahead of the body center,
 /// pupils pushed further along the heading.
-fn eye_centers(pos: Vec2<Pixels>, heading: f64, r: f64) -> (Vec2<Pixels>, Vec2<Pixels>) {
-    // Eyes sit side-by-side perpendicular to the heading, biased
-    // toward it.
-    let forward = Vec2::new(heading.cos(), heading.sin());
-    let side = Vec2::new(-heading.sin(), heading.cos());
+fn eye_centers(pos: Vec2<Pixels>, up_angle: f64, r: f64) -> (Vec2<Pixels>, Vec2<Pixels>) {
+    // Eyes sit side-by-side perpendicular to the body's up,
+    // biased toward it.
+    let forward = Vec2::new(up_angle.cos(), up_angle.sin());
+    let side = Vec2::new(-up_angle.sin(), up_angle.cos());
     let base = pos + forward * (r * 0.18);
     (base + side * (r * 0.42), base - side * (r * 0.42))
 }
 
 /// Appends one ghost: eyes only while `Eaten` or dimmed inside the
 /// house; the silhouette plus eyes otherwise, the troll hair on
-/// top when the config's pick wears it.
-pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Duration, hair: bool) {
+/// top when the config's pick wears it. The body stands radially,
+/// hem toward `center` and dome outward, so the tabletop reads
+/// from every side; the pupils still glance along the heading.
+pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Duration, hair: bool, center: Vec2<Pixels>) {
     let r = pose.radius.as_f64();
     let heading = pose.heading.as_f64();
     let alpha = pose.alpha * if pose.in_house { 0.55 } else { 1.0 };
-    let (left, right) = eye_centers(pose.position, heading, r);
+    // The body's "up" is radially outward - hem toward the center.
+    // Ghosts parked in the house's middle keep screen-up.
+    let radial = pose.position - center;
+    let up = if radial.magnitude_f64() > 1e-3 {
+        radial / radial.magnitude_f64()
+    } else {
+        Vec2::new(0.0, -1.0)
+    };
+    let up_angle = up.direction().as_f64();
+    let (left, right) = eye_centers(pose.position, up_angle, r);
     if pose.mode != GhostMode::Eaten {
         let ctx = target.context();
         ctx.save().ok();
         ctx.translate(pose.position.x, pose.position.y);
+        ctx.rotate(up_angle + FRAC_PI_2);
         ghost_path(ctx, r);
         body_color(pose).apply_alpha(ctx, alpha);
         ctx.fill().ok();
         ctx.restore().ok();
         if hair {
-            // The hair base sits on the dome's top at -1.25r from
+            // The hair base sits on the dome's top at 1.25r from
             // the body center; each kind sways on its own phase.
-            let base = Vec2::new(pose.position.x, pose.position.y - 1.25 * r);
-            let phase = RotationRad::new(pose.kind.index() as f64 * 1.3);
-            crate::nodes::troll_hair::append_troll_hair(target, base, pose.radius, anim, phase, hair_color(pose.kind), alpha);
+            crate::nodes::troll_hair::append_troll_hair(
+                target,
+                &crate::nodes::TrollHairSpec {
+                    base: pose.position + up * (1.25 * r),
+                    r: pose.radius,
+                    anim,
+                    phase: RotationRad::new(pose.kind.index() as f64 * 1.3),
+                    up,
+                    wind: pose.wind,
+                    color: hair_color(pose.kind),
+                    alpha,
+                },
+            );
         }
     }
     // The eyes: whites plus pupils pushed along the heading - eaten
     // ghosts are bare eyes hurrying home.
     let pupil_shift = Vec2::new(heading.cos(), heading.sin()) * (r * 0.14);
     for eye in [left, right] {
-        append_oval(target, eye, r * 0.26, r * 0.34, heading, Board::EYE_WHITE, alpha);
-        append_oval(target, eye + pupil_shift, r * 0.12, r * 0.17, heading, Board::EYE_INK, alpha);
+        append_oval(target, eye, r * 0.26, r * 0.34, up_angle, Board::EYE_WHITE, alpha);
+        append_oval(target, eye + pupil_shift, r * 0.12, r * 0.17, up_angle, Board::EYE_INK, alpha);
     }
 }
 
