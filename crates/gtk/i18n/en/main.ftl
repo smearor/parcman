@@ -21,6 +21,7 @@ slider-sfx-volume = Effects volume
 slider-music-volume = Music volume
 ghost-count = Ghosts
 ghost-portals = Ghost teleport
+ghost-hair = Troll hair
 portal-off = off
 portal-on = on
 portal-dynamic = dyn.

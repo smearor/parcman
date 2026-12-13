@@ -21,6 +21,7 @@ slider-sfx-volume = Effektlautstärke
 slider-music-volume = Musiklautstärke
 ghost-count = Geister
 ghost-portals = Geister-Teleport
+ghost-hair = Troll-Haar
 portal-off = aus
 portal-on = an
 portal-dynamic = dyn.

@@ -435,6 +435,7 @@ impl Scene {
             maze: maze.clone(),
             arena,
             dots,
+            ghost_hair: engine.config().ghost_hair == parcman_model::GhostHair::On,
         });
         self.scene_widget.queue_draw();
         // The static layer re-rasterizes only when its key changes -
