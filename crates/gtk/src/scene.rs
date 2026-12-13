@@ -7,9 +7,12 @@ use crate::i18n::l10n;
 use crate::menu_card;
 use crate::menu_card::CardShared;
 use crate::menu_card::MenuHandles;
+use crate::music::MusicTrack;
 use crate::nodes::Stashed;
 use crate::raster;
 use crate::settings::Settings;
+use crate::sound::SoundControls;
+use crate::sound::Sounds;
 use crate::static_key::StaticKey;
 use crate::tangible_input::TangibleTracker;
 use crate::touch_input::TouchTracker;
@@ -128,6 +131,9 @@ pub struct Scene {
     /// The phase the previous tick saw - a transition into `Playing`
     /// folds an open menu card.
     last_phase: Rc<Cell<GamePhase>>,
+    /// The effect cues and the running track - `None` on hosts
+    /// without an audio device.
+    sounds: Rc<RefCell<Option<Sounds>>>,
 }
 
 impl Scene {
@@ -212,17 +218,34 @@ impl Scene {
         } else {
             settings.background_opacity
         }));
+        // The sound tab's shared cells seed from the persisted
+        // settings - the card writes them, `Sounds` reads them live.
+        let sound_controls = Rc::new(SoundControls {
+            mode: Rc::new(Cell::new(settings.sound_mode)),
+            enabled: Rc::new(Cell::new(settings.sound_enabled)),
+            sfx_volume: Rc::new(Cell::new(settings.sfx_volume)),
+            music_enabled: Rc::new(Cell::new(settings.music_enabled)),
+            music_volume: Rc::new(Cell::new(settings.music_volume)),
+        });
+        // No audio device keeps the game silent - `None`, not fatal.
+        let sounds = Rc::new(RefCell::new(Sounds::open(options.assets.as_deref(), sound_controls.clone())));
         // Every card change persists the whole setting set.
         let persist: Rc<dyn Fn()> = {
             let engine = engine.clone();
             let background_opacity = background_opacity.clone();
             let input_mode = input_mode.clone();
+            let sound_controls = sound_controls.clone();
             Rc::new(move || {
                 Settings {
                     game: engine.borrow().config().clone(),
                     background_opacity: background_opacity.get(),
                     high_score: engine.borrow().high(),
                     input_mode: input_mode.get(),
+                    sound_mode: sound_controls.mode.get(),
+                    sound_enabled: sound_controls.enabled.get(),
+                    sfx_volume: sound_controls.sfx_volume.get(),
+                    music_enabled: sound_controls.music_enabled.get(),
+                    music_volume: sound_controls.music_volume.get(),
                 }
                 .save();
             })
@@ -232,6 +255,8 @@ impl Scene {
             needs_frame: needs_frame.clone(),
             persist: persist.clone(),
             input_mode: input_mode.clone(),
+            sound: sound_controls,
+            sounds: sounds.clone(),
         });
         let handles = Rc::new(menu_card::build(&board, engine.clone(), card_shared));
         // The menu card's close chrome removes the card like any
@@ -270,6 +295,7 @@ impl Scene {
             previous_tick: Cell::new(None),
             last_executed_tick: Cell::new(None),
             last_phase: Rc::new(Cell::new(GamePhase::Title)),
+            sounds,
         });
         scene.install_tick();
         scene.install_touch();
@@ -349,10 +375,16 @@ impl Scene {
             for event in events {
                 scene.apply_event(event);
             }
-            // A fresh run folds the menu card.
+            // A fresh run folds the menu card; a phase change asks
+            // the music for its track - a repeat request is a no-op.
             let from = scene.last_phase.replace(phase);
             if from != GamePhase::Playing && phase == GamePhase::Playing {
                 scene.handles.fold_menu();
+            }
+            if from != phase
+                && let Some(sounds) = scene.sounds.borrow().as_ref()
+            {
+                sounds.set_music(MusicTrack::of_phase(phase));
             }
             // The repaint cadence caps below the panel's vsync - the
             // sim steps every tick, the expensive side (stash,
@@ -526,22 +558,53 @@ impl Scene {
         }
     }
 
-    /// One engine event's side effects: the score refresh and the
-    /// log line.
+    /// One engine event's side effects: the score refresh, the cue
+    /// and the log line.
     fn apply_event(&self, event: GameEvent) {
+        let sounds = self.sounds.borrow();
         match event {
-            GameEvent::DotEaten { .. } | GameEvent::EnergizerEaten { .. } | GameEvent::GhostEaten { .. } | GameEvent::ExtraLife { .. } => {
+            GameEvent::DotEaten { .. } => {
+                if let Some(sounds) = sounds.as_ref() {
+                    sounds.dot();
+                }
+                self.handles.refresh_score(&self.engine.borrow());
+            }
+            GameEvent::EnergizerEaten { .. } => {
+                if let Some(sounds) = sounds.as_ref() {
+                    sounds.energizer();
+                }
+                self.handles.refresh_score(&self.engine.borrow());
+            }
+            GameEvent::GhostEaten { .. } => {
+                if let Some(sounds) = sounds.as_ref() {
+                    sounds.ghost_eaten();
+                }
+                self.handles.refresh_score(&self.engine.borrow());
+            }
+            GameEvent::ExtraLife { .. } => {
+                if let Some(sounds) = sounds.as_ref() {
+                    sounds.extra_life();
+                }
                 self.handles.refresh_score(&self.engine.borrow());
             }
             GameEvent::PacmanCaught { lives } => {
                 debug!(%lives, "pacman caught");
+                if let Some(sounds) = sounds.as_ref() {
+                    sounds.pacman_caught();
+                }
                 self.handles.refresh_score(&self.engine.borrow());
             }
             GameEvent::LevelCleared { level } => {
                 debug!(%level, "level cleared");
+                if let Some(sounds) = sounds.as_ref() {
+                    sounds.level_cleared();
+                }
             }
             GameEvent::GameOver { score } => {
                 debug!(%score, "game over");
+                if let Some(sounds) = sounds.as_ref() {
+                    sounds.game_over();
+                }
                 self.handles.refresh_score(&self.engine.borrow());
                 // The run's score is final - persist the record.
                 (self.persist)();

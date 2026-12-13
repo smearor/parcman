@@ -3,6 +3,7 @@
 
 mod card_shared;
 mod menu_handles;
+mod sound;
 
 pub use card_shared::CardShared;
 pub use menu_handles::MenuHandles;
@@ -51,6 +52,7 @@ pub fn build(board: &FloatingBoard, engine: Rc<RefCell<ParcmanEngine>>, shared: 
     let notebook = Notebook::new();
     notebook.append_page(&game_page(engine.clone(), &shared), Some(&Label::new(Some(&l10n().message("tab-game")))));
     notebook.append_page(&display_page(&shared), Some(&Label::new(Some(&l10n().message("tab-display")))));
+    notebook.append_page(&sound::sound_page(&shared), Some(&Label::new(Some(&l10n().message("tab-sound")))));
     content.append(&notebook);
 
     let config = CardConfig {

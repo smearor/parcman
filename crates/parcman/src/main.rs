@@ -13,6 +13,7 @@ use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Fraction;
 use smearor_commons_geometry::Size;
 use smearor_commons_layer::SmearorLayer;
+use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
 /// `parcman` command line arguments.
@@ -41,6 +42,10 @@ pub struct Args {
     /// `TANGIBLE_ENDPOINT`, `client.toml` or `http://127.0.0.1:8080/graphql`.
     #[arg(long, value_name = "URL")]
     pub endpoint: Option<String>,
+    /// Directory of `.flac` sound cues - a file of a cue's name
+    /// overrides the embedded sample.
+    #[arg(long, value_name = "DIR")]
+    pub assets: Option<PathBuf>,
     /// Window width when not running as a layer-shell surface.
     #[arg(long, value_name = "PX", default_value_t = 1080)]
     pub width: i32,
@@ -63,6 +68,7 @@ fn main() -> miette::Result<()> {
         ghost_speed_factor: args.ghost_speed_factor.map(Fraction::new),
         background_opacity: Alpha::new(args.background_opacity),
         endpoint: args.endpoint,
+        assets: args.assets,
         window_size: Size::new(args.width, args.height),
     };
     run_gui(options)

@@ -53,6 +53,10 @@ clap = { version = "4", features = ["derive"] }
 # i18n
 fluent-bundle = "0.16"
 unic-langid = { version = "0.9", features = ["macros"] }
+# audio
+rodio = "0.23.0"
+xmrs = "0.15"
+xmrsplayer = "0.15"
 
 [profile.dev]
 opt-level = 0

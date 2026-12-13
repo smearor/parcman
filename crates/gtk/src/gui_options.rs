@@ -5,6 +5,7 @@ use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Fraction;
 use smearor_commons_geometry::Size;
 use smearor_commons_layer::SmearorLayer;
+use std::path::PathBuf;
 
 /// How the game's window presents and which inputs are active.
 #[derive(Debug, Clone)]
@@ -25,6 +26,10 @@ pub struct GuiOptions {
     /// Explicit tangible-objects daemon endpoint - `None` resolves
     /// through flag/env/`client.toml`/default in the client crate.
     pub endpoint: Option<String>,
+    /// Directory of `.flac` sound cues - a file of a cue's name
+    /// overrides the embedded sample, `None` keeps the embedded
+    /// set.
+    pub assets: Option<PathBuf>,
     /// The default window size when not running as a layer-shell
     /// surface.
     pub window_size: Size<i32>,
@@ -40,6 +45,7 @@ impl Default for GuiOptions {
             pacman_speed_factor: None,
             ghost_speed_factor: None,
             endpoint: None,
+            assets: None,
             window_size: Size::new(1080, 1080),
         }
     }
