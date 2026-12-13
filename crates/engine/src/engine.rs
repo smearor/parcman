@@ -7,8 +7,10 @@
 //! maze, the frightened ghosts' choices and the release order all
 //! derive from the level's [`MazeSpec::seed`].
 
+use crate::EngineError;
 use crate::Ghost;
 use crate::Pacman;
+use crate::TravelIntent;
 use crate::mover::Mover;
 use crate::pacman::REVERSE_THRESHOLD;
 use crate::snapshot::GhostPose;
@@ -20,7 +22,8 @@ use crate::state::Hunt;
 use crate::state::PhaseClock;
 use crate::state::Pickups;
 use crate::state::Run;
-use crate::{EngineError, TravelIntent};
+use parcman_model::Arena;
+use parcman_model::DoorCount;
 use parcman_model::EdgeId;
 use parcman_model::EdgeKind;
 use parcman_model::Exit;
@@ -39,7 +42,6 @@ use parcman_model::MazeSpec;
 use parcman_model::ModeCycles;
 use parcman_model::NodeId;
 use parcman_model::Score;
-use parcman_model::{Arena, DoorCount};
 use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
@@ -962,9 +964,12 @@ impl ParcmanEngine {
 #[cfg(test)]
 mod tests {
     use super::ParcmanEngine;
+    use parcman_model::GameConfig;
+    use parcman_model::GameEvent;
     use parcman_model::GamePhase;
+    use parcman_model::GhostCount;
+    use parcman_model::Lives;
     use parcman_model::Score;
-    use parcman_model::{GameConfig, GameEvent, GhostCount, Lives};
     use smearor_commons_geometry::Vec2;
     use std::time::Duration;
 

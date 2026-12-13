@@ -1,0 +1,29 @@
+[package]
+name = "parcman"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "The parcman game binary for the Smearor smart desk - a pacman clone on a circular labyrinth, steered by multi-touch or tangible objects."
+
+[[bin]]
+name = "parcman"
+path = "src/main.rs"
+
+[features]
+default = ["gtk"]
+gtk = ["dep:parcman-gtk"]
+
+[dependencies]
+clap.workspace = true
+miette.workspace = true
+parcman-model.workspace = true
+parcman-gtk = { workspace = true, optional = true }
+smearor-commons-color.workspace = true
+smearor-commons-geometry.workspace = true
+smearor-commons-layer.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
