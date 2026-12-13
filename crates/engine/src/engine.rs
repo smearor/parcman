@@ -7,7 +7,6 @@
 //! maze, the frightened ghosts' choices and the release order all
 //! derive from the level's [`MazeSpec::seed`].
 
-use std::f64::consts::{PI, TAU};
 use crate::EngineError;
 use crate::Ghost;
 use crate::Pacman;
@@ -48,6 +47,8 @@ use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
+use std::f64::consts::PI;
+use std::f64::consts::TAU;
 use std::time::Duration;
 use tracing::debug;
 

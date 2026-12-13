@@ -22,6 +22,7 @@ use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
+use std::f64::consts::TAU;
 
 /// Appends pacman - a sector cut out of the disc is the classic
 /// look: draw the disc minus the mouth wedge, or equivalently the
@@ -47,11 +48,11 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
     if radius <= 0.5 {
         return;
     }
-    let heading = pose.heading.as_f64();
-    let half_mouth = openness.as_f64() * MOUTH_MAX;
+    let heading = pose.heading;
+    let half_mouth = RotationRad::new(openness.as_f64() * MOUTH_MAX);
     let color = crate::palette::smearor(AccentColor::SelectiveYellow);
     let ctx = target.context();
-    sector_path(ctx, pose.position, radius, heading + half_mouth, heading + 2.0 * PI - half_mouth);
+    sector_path(ctx, pose.position, Distance::new(radius), heading + half_mouth, heading - half_mouth + RotationRad::new(TAU));
     color.apply_alpha(ctx, pose.alpha);
     ctx.fill().ok();
     // A soft glow rim while he is alive.
@@ -77,7 +78,7 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
             } else {
                 crate::palette::smearor(AccentColor::MexicanPink)
             };
-            let up = Vec2::<Pixels>::from_polar(1.0, RotationRad::new(heading - FRAC_PI_2));
+            let up = Vec2::<Pixels>::from_polar(1.0, heading - RotationRad::new(FRAC_PI_2));
             crate::nodes::troll_hair::append_troll_hair(
                 target,
                 &crate::nodes::TrollHairSpec {
@@ -101,28 +102,28 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
 pub(crate) fn append_joy(target: &mut CairoTarget, stashed: &Stashed) {
     let arena = &stashed.arena;
     let (inner, _outer) = crate::nodes::paths::house_band(arena);
-    let anim = stashed.snapshot.anim.as_secs_f64();
+    let anim = stashed.snapshot.anim;
     let center = arena.center();
     // Two cheerful pirouettes over the five seconds, bobbing while
     // he laughs.
-    let radius = inner * 0.72 * (1.0 + 0.12 * (anim * 9.0).sin().abs());
-    let heading = anim * 2.6;
-    let openness = 0.55 + 0.4 * (anim * 6.0).sin().abs();
-    let half_mouth = openness * MOUTH_MAX;
+    let radius = inner * 0.72 * (1.0 + 0.12 * (anim.as_secs_f64() * 9.0).sin().abs());
+    let heading = RotationRad::new(anim.as_secs_f64() * 2.6);
+    let openness = Fraction::new(0.55 + 0.4 * (anim.as_secs_f64() * 6.0).sin().abs());
+    let half_mouth = RotationRad::new(openness.as_f64() * MOUTH_MAX);
     let color = crate::palette::smearor(AccentColor::SelectiveYellow);
     let ctx = target.context();
-    sector_path(ctx, center, radius, heading + half_mouth, heading + 2.0 * PI - half_mouth);
+    sector_path(ctx, center, radius, heading + half_mouth, heading - half_mouth + RotationRad::new(TAU));
     color.apply_rgba(ctx);
     ctx.fill().ok();
-    append_face(target, center, radius, heading, Fraction::ONE, Alpha::OPAQUE);
+    append_face(target, center, radius.as_f64(), heading, Fraction::ONE, Alpha::OPAQUE);
     if stashed.troll_hair {
         // The celebration keeps the hair - it stays up through
         // the pirouettes.
         crate::nodes::troll_hair::append_troll_hair(
             target,
             &crate::nodes::TrollHairSpec {
-                base: Vec2::new(center.x, center.y - radius),
-                r: Distance::new(radius),
+                base: Vec2::new(center.x, center.y - radius.as_f64()),
+                r: radius,
                 anim: stashed.snapshot.anim,
                 phase: RotationRad::new(0.6),
                 up: Vec2::new(0.0, -1.0),
@@ -138,9 +139,9 @@ pub(crate) fn append_joy(target: &mut CairoTarget, stashed: &Stashed) {
 /// a white eyeball with the pupil glancing along `heading` and a
 /// blush cheek. `joy > 0` closes the eye to a happy wink arc and
 /// pulls the blush rosy.
-fn append_face(target: &mut CairoTarget, center: Vec2<Pixels>, radius: f64, heading: f64, joy: Fraction, alpha: Alpha) {
-    let polar = |distance: f64, angle: f64| center + Vec2::<Pixels>::from_polar(distance, RotationRad::new(angle));
-    let eye = polar(radius * 0.42, heading - 0.85);
+fn append_face(target: &mut CairoTarget, center: Vec2<Pixels>, radius: f64, heading: RotationRad, joy: Fraction, alpha: Alpha) {
+    let polar = |distance: f64, angle: RotationRad| center + Vec2::<Pixels>::from_polar(distance, angle);
+    let eye = polar(radius * 0.42, heading - RotationRad::new(0.85));
     if joy > Fraction::ZERO {
         // The satisfied wink: a smiling arc instead of the eye.
         target
@@ -154,12 +155,12 @@ fn append_face(target: &mut CairoTarget, center: Vec2<Pixels>, radius: f64, head
             .ok();
     } else {
         target.fill_circle(FillCircle::new(Circle::new(eye, radius * 0.20), Board::INK, alpha)).ok();
-        let pupil_pos = polar(radius * 0.42, heading - 0.85) + Vec2::<Pixels>::from_polar(radius * 0.08, RotationRad::new(heading));
+        let pupil_pos = eye + Vec2::<Pixels>::from_polar(radius * 0.08, heading);
         target
             .fill_circle(FillCircle::new(Circle::new(pupil_pos, radius * 0.09), Board::BACKDROP, alpha))
             .ok();
     }
-    let blush = polar(radius * 0.55, heading + 0.9);
+    let blush = polar(radius * 0.55, heading + RotationRad::new(0.9));
     target
         .fill_circle(FillCircle::new(Circle::new(blush, radius * (0.12 + 0.06 * joy.as_f64())), Board::DOOR, alpha * 0.5))
         .ok();

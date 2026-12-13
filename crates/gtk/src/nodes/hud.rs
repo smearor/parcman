@@ -33,6 +33,7 @@ use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
+use std::f64::consts::TAU;
 
 /// The arc angles the stage's texts center on - top and bottom in
 /// screen terms; every table side reads its own stretch upright.
@@ -100,8 +101,14 @@ pub(crate) fn append_hud(target: &mut CairoTarget, stashed: &Stashed) {
         let angle = ARC_TOP + (f64::from(i) - f64::from(lives.saturating_sub(1)) * 0.5) * step;
         let pos = center + Vec2::<Pixels>::from_polar(ring, RotationRad::new(angle));
         // The mouth faces the board's midpoint.
-        let mouth = angle + PI;
-        sector_path(ctx, pos, life_r, mouth + 0.6, mouth + 2.0 * PI - 0.6);
+        let mouth = RotationRad::new(angle + PI);
+        sector_path(
+            ctx,
+            pos,
+            Distance::new(life_r),
+            mouth + RotationRad::new(0.6),
+            mouth - RotationRad::new(0.6) + RotationRad::new(TAU),
+        );
         smearor_color(AccentColor::SelectiveYellow).apply_rgba(ctx);
         ctx.fill().ok();
     }

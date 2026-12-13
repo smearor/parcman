@@ -2,7 +2,7 @@
 //! house and the portal markers, painted once per cache key.
 
 use crate::palette::Board;
-use cairo::Context;
+use cairo::{Context, FillRule};
 use cairo::LineCap;
 use parcman_model::AccentColor;
 use parcman_model::Arena;
@@ -67,16 +67,16 @@ pub fn paint(ctx: &Context, maze: &Maze, arena: &Arena, wall_fraction: Fraction,
     // the inner circle stays soft so the stage reads less busy.
     let (inner, outer) = crate::nodes::paths::house_band(arena);
     set(ctx, Board::HOUSE.with_alpha(opacity.as_f64()));
-    ctx.arc(arena.center().x, arena.center().y, outer, 0.0, 2.0 * PI);
+    ctx.arc(arena.center().x, arena.center().y, outer.as_f64(), 0.0, 2.0 * PI);
     ctx.new_sub_path();
-    ctx.arc(arena.center().x, arena.center().y, inner, 0.0, 2.0 * PI);
-    ctx.set_fill_rule(cairo::FillRule::EvenOdd);
+    ctx.arc(arena.center().x, arena.center().y, inner.as_f64(), 0.0, 2.0 * PI);
+    ctx.set_fill_rule(FillRule::EvenOdd);
     ctx.fill().ok();
     set(ctx, Board::WALL.with_alpha(opacity.as_f64() * 0.9));
     ctx.set_line_width(wall_width * 0.3);
-    ctx.arc(arena.center().x, arena.center().y, outer, 0.0, 2.0 * PI);
+    ctx.arc(arena.center().x, arena.center().y, outer.as_f64(), 0.0, 2.0 * PI);
     ctx.stroke().ok();
-    paint_doors(ctx, maze, arena, outer, wall_width, opacity);
+    paint_doors(ctx, maze, arena, outer.as_f64(), wall_width, opacity);
     paint_portals(ctx, maze, arena, wall_width, opacity);
 }
 

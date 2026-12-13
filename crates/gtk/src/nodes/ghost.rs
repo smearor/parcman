@@ -14,6 +14,7 @@ use smearor_commons_drawing::CairoTarget;
 use smearor_commons_drawing::DrawPrimitiveOps;
 use smearor_commons_drawing::FillCircle;
 use smearor_commons_geometry::Circle;
+use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
@@ -71,12 +72,11 @@ fn body_color(pose: &GhostPose) -> Color<f64> {
 
 /// The eye offset - two white ovals ahead of the body center,
 /// pupils pushed further along the heading.
-fn eye_centers(pos: Vec2<Pixels>, up_angle: f64, r: f64) -> (Vec2<Pixels>, Vec2<Pixels>) {
+fn eye_centers(pos: Vec2<Pixels>, up: Vec2<Pixels>, r: f64) -> (Vec2<Pixels>, Vec2<Pixels>) {
     // Eyes sit side-by-side perpendicular to the body's up,
     // biased toward it.
-    let forward = Vec2::new(up_angle.cos(), up_angle.sin());
-    let side = Vec2::new(-up_angle.sin(), up_angle.cos());
-    let base = pos + forward * (r * 0.18);
+    let side = Vec2::new(-up.y, up.x);
+    let base = pos + up * (r * 0.18);
     (base + side * (r * 0.42), base - side * (r * 0.42))
 }
 
@@ -97,13 +97,13 @@ pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Dur
     } else {
         Vec2::new(0.0, -1.0)
     };
-    let up_angle = up.direction().as_f64();
-    let (left, right) = eye_centers(pose.position, up_angle, r);
+    let up_angle = up.direction();
+    let (left, right) = eye_centers(pose.position, up, r);
     if pose.mode != GhostMode::Eaten {
         let ctx = target.context();
         ctx.save().ok();
         ctx.translate(pose.position.x, pose.position.y);
-        ctx.rotate(up_angle + FRAC_PI_2);
+        ctx.rotate(up_angle.as_f64() + FRAC_PI_2);
         ghost_path(ctx, r);
         body_color(pose).apply_alpha(ctx, alpha);
         ctx.fill().ok();
@@ -130,19 +130,27 @@ pub(crate) fn append_ghost(target: &mut CairoTarget, pose: &GhostPose, anim: Dur
     // ghosts are bare eyes hurrying home.
     let pupil_shift = Vec2::new(heading.cos(), heading.sin()) * (r * 0.14);
     for eye in [left, right] {
-        append_oval(target, eye, r * 0.26, r * 0.34, up_angle, Board::EYE_WHITE, alpha);
-        append_oval(target, eye + pupil_shift, r * 0.12, r * 0.17, up_angle, Board::EYE_INK, alpha);
+        append_oval(target, eye, Distance::new(r * 0.26), Distance::new(r * 0.34), up_angle, Board::EYE_WHITE, alpha);
+        append_oval(target, eye + pupil_shift, Distance::new(r * 0.12), Distance::new(r * 0.17), up_angle, Board::EYE_INK, alpha);
     }
 }
 
 /// An ellipse (an oval eye) - a unit `FillCircle` under a scaled
 /// context.
-fn append_oval(target: &mut CairoTarget, center: Vec2<Pixels>, rx: f64, ry: f64, angle: f64, color: Color<f64>, alpha: Alpha) {
+fn append_oval(
+    target: &mut CairoTarget,
+    center: Vec2<Pixels>,
+    rx: Distance<Pixels>,
+    ry: Distance<Pixels>,
+    angle: RotationRad,
+    color: Color<f64>,
+    alpha: Alpha,
+) {
     let ctx = target.context().clone();
     ctx.save().ok();
     ctx.translate(center.x, center.y);
-    ctx.rotate(angle);
-    ctx.scale(rx, ry);
+    ctx.rotate(angle.as_f64());
+    ctx.scale(rx.as_f64(), ry.as_f64());
     target
         .fill_circle(FillCircle::new(Circle::new(Vec2::<Pixels>::new(0.0, 0.0), 1.0), color, alpha))
         .ok();
