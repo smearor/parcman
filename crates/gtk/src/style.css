@@ -1,0 +1,20 @@
+window.transparent-window {
+    background: transparent;
+}
+
+label, button, notebook {
+    font-family: Metropolis;
+}
+
+.parcman-fab {
+    border-radius: 9999px;
+    min-height: 46px;
+    padding: 0 16px;
+    background: alpha(#00a1e4, 0.55);
+    color: white;
+    box-shadow: 0 1px 4px alpha(black, 0.3);
+}
+
+.parcman-fab:hover {
+    background: alpha(#00a1e4, 0.8);
+}

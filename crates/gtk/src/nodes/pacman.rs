@@ -1,0 +1,120 @@
+//! Pacman himself - the mouth wedge rotating with his heading,
+//! plus his cute air-hockey face and the level-cleared joy dance.
+
+use crate::nodes::Stashed;
+use crate::nodes::paths::sector_path;
+use crate::palette::Board;
+use parcman_engine::MOUTH_MAX;
+use parcman_model::AccentColor;
+use parcman_model::Fraction;
+use parcman_model::GamePhase;
+use smearor_commons_color::Alpha;
+use smearor_commons_drawing::CairoTarget;
+use smearor_commons_drawing::DrawPrimitiveOps;
+use smearor_commons_drawing::FillCircle;
+use smearor_commons_drawing::StrokeArc;
+use smearor_commons_drawing::StrokeCircle;
+use smearor_commons_geometry::Arc;
+use smearor_commons_geometry::Circle;
+use smearor_commons_geometry::Pixels;
+use smearor_commons_geometry::RotationRad;
+use smearor_commons_geometry::Vec2;
+use std::f64::consts::PI;
+
+/// Appends pacman - a sector cut out of the disc is the classic
+/// look: draw the disc minus the mouth wedge, or equivalently the
+/// sector spanning `mouth..2PI-mouth` around the heading. During
+/// `Dying` the wedge angle opens to a full circle's gap and the
+/// body shrinks away. `joy` (set when he gulps a ghost) swaps the
+/// eye for a satisfied wink and pulses the body.
+pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
+    let pose = stashed.snapshot.pacman;
+    if !pose.alive && stashed.snapshot.phase != GamePhase::Dying {
+        return;
+    }
+    let (radius, openness) = if stashed.snapshot.phase == GamePhase::Dying {
+        // The death animation: the wedge opens while the body
+        // shrinks - the classic "mouth to nothing" dissolve.
+        let t = stashed.snapshot.phase_progress.as_f64();
+        (pose.radius.as_f64() * (1.0 - t * 0.85), Fraction::new((t * 0.98).min(0.98)))
+    } else {
+        // Joy bounces the body a little.
+        let bounce = 1.0 + 0.12 * pose.joy.as_f64() * (stashed.snapshot.anim.as_secs_f64() * 14.0).sin().abs();
+        (pose.radius.as_f64() * bounce, pose.mouth)
+    };
+    if radius <= 0.5 {
+        return;
+    }
+    let heading = pose.heading.as_f64();
+    let half_mouth = openness.as_f64() * MOUTH_MAX;
+    let color = crate::palette::smearor(AccentColor::SelectiveYellow);
+    let ctx = target.context();
+    sector_path(ctx, pose.position, radius, heading + half_mouth, heading + 2.0 * PI - half_mouth);
+    color.apply_alpha(ctx, pose.alpha);
+    ctx.fill().ok();
+    // A soft glow rim while he is alive.
+    if pose.alive {
+        target
+            .stroke_circle(StrokeCircle::new(
+                Circle::new(pose.position, radius),
+                Board::ENERGIZER,
+                Pixels::new((radius * 0.16) as f32),
+                pose.alpha * 0.35,
+            ))
+            .ok();
+        append_face(target, pose.position, radius, heading, pose.joy, pose.alpha);
+    }
+}
+
+/// Pacman's joy dance - the level-cleared reward: he takes the
+/// house stage's center, spins happily, laughs wide and bounces,
+/// cute face on.
+pub(crate) fn append_joy(target: &mut CairoTarget, stashed: &Stashed) {
+    let arena = &stashed.arena;
+    let (inner, _outer) = crate::nodes::paths::house_band(arena);
+    let anim = stashed.snapshot.anim.as_secs_f64();
+    let center = arena.center();
+    // Two cheerful pirouettes over the five seconds, bobbing while
+    // he laughs.
+    let radius = inner * 0.72 * (1.0 + 0.12 * (anim * 9.0).sin().abs());
+    let heading = anim * 2.6;
+    let openness = 0.55 + 0.4 * (anim * 6.0).sin().abs();
+    let half_mouth = openness * MOUTH_MAX;
+    let color = crate::palette::smearor(AccentColor::SelectiveYellow);
+    let ctx = target.context();
+    sector_path(ctx, center, radius, heading + half_mouth, heading + 2.0 * PI - half_mouth);
+    color.apply_rgba(ctx);
+    ctx.fill().ok();
+    append_face(target, center, radius, heading, Fraction::ONE, Alpha::OPAQUE);
+}
+
+/// The cute face - the air-hockey paddle's look ported to pacman:
+/// a white eyeball with the pupil glancing along `heading` and a
+/// blush cheek. `joy > 0` closes the eye to a happy wink arc and
+/// pulls the blush rosy.
+fn append_face(target: &mut CairoTarget, center: Vec2<Pixels>, radius: f64, heading: f64, joy: Fraction, alpha: Alpha) {
+    let polar = |distance: f64, angle: f64| center + Vec2::<Pixels>::from_polar(distance, RotationRad::new(angle));
+    let eye = polar(radius * 0.42, heading - 0.85);
+    if joy > Fraction::ZERO {
+        // The satisfied wink: a smiling arc instead of the eye.
+        target
+            .stroke_arc(StrokeArc::new(
+                Circle::new(eye, radius * 0.16),
+                Arc::new(RotationRad::new(PI + 0.4), RotationRad::new(PI - 0.8)),
+                Board::INK,
+                Pixels::new((radius * 0.07) as f32),
+                alpha,
+            ))
+            .ok();
+    } else {
+        target.fill_circle(FillCircle::new(Circle::new(eye, radius * 0.20), Board::INK, alpha)).ok();
+        let pupil_pos = polar(radius * 0.42, heading - 0.85) + Vec2::<Pixels>::from_polar(radius * 0.08, RotationRad::new(heading));
+        target
+            .fill_circle(FillCircle::new(Circle::new(pupil_pos, radius * 0.09), Board::BACKDROP, alpha))
+            .ok();
+    }
+    let blush = polar(radius * 0.55, heading + 0.9);
+    target
+        .fill_circle(FillCircle::new(Circle::new(blush, radius * (0.12 + 0.06 * joy.as_f64())), Board::DOOR, alpha * 0.5))
+        .ok();
+}

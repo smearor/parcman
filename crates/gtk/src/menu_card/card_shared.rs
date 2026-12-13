@@ -1,0 +1,21 @@
+//! [`CardShared`] - what the card's controls share.
+
+use crate::InputMode;
+use smearor_commons_color::Alpha;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// What the card's controls share: the opacity cell, the
+/// frame-forcing flag, the persist hook and the picked input.
+pub struct CardShared {
+    /// Backdrop/board opacity - the scene's window class and the
+    /// static key read it.
+    pub background_opacity: Rc<Cell<Alpha>>,
+    /// Forces a repaint while the world is quiet.
+    pub needs_frame: Rc<Cell<bool>>,
+    /// Persists every card change.
+    pub persist: Rc<dyn Fn()>,
+    /// The picked input source - the scene's tick re-wires the
+    /// controllers when it changes.
+    pub input_mode: Rc<Cell<InputMode>>,
+}

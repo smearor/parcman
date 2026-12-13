@@ -1,0 +1,302 @@
+//! The HUD and the phase banners. The table has no up, so no text
+//! mirrors four times: instead the ghost house's annulus doubles as
+//! a circular stage - texts run curved around its rim like coin
+//! print, each side reads the stretch nearest to it upright, and the
+//! band itself tints as the non-textual phase feedback.
+//!
+//! [`append_banner`]'s wordmark splits `PARCMAN` at its `ARC` -
+//! the name is PACMAN + ARC, so the arc segment wears the brand's
+//! celestial blue.
+
+use crate::i18n::l10n;
+use crate::nodes::Stashed;
+use crate::nodes::paths::annulus_path;
+use crate::nodes::paths::house_band;
+use crate::nodes::paths::sector_path;
+use crate::nodes::text::append_curved_text;
+use crate::nodes::text::append_label;
+use crate::nodes::text::select_font;
+use crate::nodes::text::text_advance;
+use crate::nodes::text_ring::TextRing;
+use crate::palette::Board;
+use cairo::FillRule;
+use fluent_bundle::FluentArgs;
+use parcman_model::AccentColor;
+use parcman_model::Arena;
+use parcman_model::GamePhase;
+use smearor_commons_color::Alpha;
+use smearor_commons_color::Color;
+use smearor_commons_drawing::CairoTarget;
+use smearor_commons_geometry::Distance;
+use smearor_commons_geometry::Pixels;
+use smearor_commons_geometry::RotationRad;
+use smearor_commons_geometry::Vec2;
+use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::PI;
+
+/// The arc angles the stage's texts center on - top and bottom in
+/// screen terms; every table side reads its own stretch upright.
+const ARC_TOP: f64 = -FRAC_PI_2;
+/// The bottom arc center.
+const ARC_BOTTOM: f64 = FRAC_PI_2;
+
+/// The text ring radius - the annulus' middle circle.
+fn text_radius(arena: &Arena) -> f64 {
+    arena.house_radius().as_f64() - arena.corridor().as_f64() * 0.40
+}
+
+/// The lives' icon ring radius - a smaller concentric circle under
+/// the score line, just inside the band's inner rim.
+fn icon_radius(arena: &Arena) -> f64 {
+    arena.house_radius().as_f64() - arena.corridor().as_f64() * 0.50
+}
+
+/// The score and the lives - curved around the house ring once:
+/// score tops the ring, best+level the bottom, lives sit inside on
+/// a smaller circle with their mouths to the ghosts' door.
+pub(crate) fn append_hud(target: &mut CairoTarget, stashed: &Stashed) {
+    let arena = &stashed.arena;
+    let corridor = arena.corridor().as_f64();
+    let center = arena.center();
+    let ink = |_| Board::INK;
+
+    let mut args = FluentArgs::new();
+    args.set("score", stashed.snapshot.score.value());
+    append_curved_text(
+        target,
+        &l10n().message_with("score-label", Some(&args)),
+        TextRing {
+            center,
+            radius: text_radius(arena),
+            at: ARC_TOP,
+        },
+        Distance::new((corridor * 0.3).clamp(12.0, 48.0)),
+        0.95,
+        ink,
+    );
+
+    let mut args = FluentArgs::new();
+    args.set("score", stashed.snapshot.high.value());
+    args.set("level", stashed.snapshot.level.0);
+    append_curved_text(
+        target,
+        &l10n().message_with("high-level-label", Some(&args)),
+        TextRing {
+            center,
+            radius: text_radius(arena),
+            at: ARC_BOTTOM,
+        },
+        Distance::new((corridor * 0.22).clamp(10.0, 36.0)),
+        0.7,
+        ink,
+    );
+
+    let life_r = corridor * 0.13;
+    let lives = stashed.snapshot.lives.0;
+    let ring = icon_radius(arena);
+    let step = (life_r * 2.4) / ring;
+    let ctx = target.context();
+    for i in 0..lives {
+        let angle = ARC_TOP + (f64::from(i) - f64::from(lives.saturating_sub(1)) * 0.5) * step;
+        let pos = center + Vec2::<Pixels>::from_polar(ring, RotationRad::new(angle));
+        // The mouth faces the board's midpoint.
+        let mouth = angle + PI;
+        sector_path(ctx, pos, life_r, mouth + 0.6, mouth + 2.0 * PI - 0.6);
+        smearor_color(AccentColor::SelectiveYellow).apply_rgba(ctx);
+        ctx.fill().ok();
+    }
+}
+
+/// Fills the house annulus with the phase's tint - the non-textual
+/// feedback every side sees at once: ready pulses yellow, cleared
+/// fades malachite, dying and game over fade mexican pink.
+fn append_phase_tint(target: &mut CairoTarget, stashed: &Stashed) {
+    let (color, alpha) = match stashed.snapshot.phase {
+        GamePhase::Ready => (
+            smearor_color(AccentColor::SelectiveYellow),
+            0.10 + 0.10 * (stashed.snapshot.anim.as_secs_f64() * 6.0).sin().abs(),
+        ),
+        GamePhase::Cleared => (smearor_color(AccentColor::Malachite), stashed.snapshot.phase_progress.inverse().as_f64() * 0.25),
+        GamePhase::GameOver | GamePhase::Dying => (smearor_color(AccentColor::MexicanPink), stashed.snapshot.phase_progress.inverse().as_f64() * 0.25),
+        _ => return,
+    };
+    let (inner, outer) = house_band(&stashed.arena);
+    let ctx = target.context();
+    ctx.save().ok();
+    ctx.set_fill_rule(FillRule::EvenOdd);
+    annulus_path(ctx, stashed.arena.center(), inner, outer);
+    color.apply_alpha(ctx, Alpha::new(alpha));
+    ctx.fill().ok();
+    ctx.restore().ok();
+}
+
+/// How fast the stage texts orbit the house center - one full turn
+/// every ~12.5s, so every table side gets its upright stretch.
+const RING_SPIN: f64 = 0.5;
+
+/// Seconds each carousel message holds before the next takes the
+/// ring.
+const ITEM_SECONDS: f64 = 2.2;
+
+/// One carousel message: the text, its size in corridor fractions
+/// and its ink.
+struct CarouselItem {
+    /// The message text.
+    text: String,
+    /// The font size as a corridor fraction.
+    size: f64,
+    /// The ink color - the wordmark paints per letter instead.
+    color: Color<f64>,
+}
+
+/// The score/record pair the carousels rotate through after the
+/// phase's own messages.
+fn scoreboard(stashed: &Stashed) -> [CarouselItem; 2] {
+    let mut args = FluentArgs::new();
+    args.set("score", stashed.snapshot.score.value());
+    let score = l10n().message_with("score-label", Some(&args));
+    let mut args = FluentArgs::new();
+    args.set("score", stashed.snapshot.high.value());
+    let record = l10n().message_with("record-label", Some(&args));
+    [
+        CarouselItem {
+            text: score,
+            size: 0.28,
+            color: Board::INK,
+        },
+        CarouselItem {
+            text: record,
+            size: 0.28,
+            color: smearor_color(AccentColor::SelectiveYellow),
+        },
+    ]
+}
+
+/// The phase banners - one text at a time, curved on the house
+/// ring and slowly orbiting the center: the long phases cycle a
+/// little carousel (banner, hint, score, record).
+pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
+    append_phase_tint(target, stashed);
+    let arena = &stashed.arena;
+    let corridor = arena.corridor().as_f64();
+    let center = arena.center();
+    let anim = stashed.snapshot.anim.as_secs_f64();
+    let radius = text_radius(arena);
+    // The orbit angle every text shares - the ring never stops
+    // turning, whatever takes the stage.
+    let at = anim * RING_SPIN;
+    let ink = |_| Board::INK;
+    match stashed.snapshot.phase {
+        GamePhase::Ready => {
+            let pulse = 0.85 + 0.15 * (anim * 6.0).sin().abs();
+            append_curved_text(
+                target,
+                &l10n().message("banner-ready"),
+                TextRing { center, radius, at },
+                Distance::new((corridor * 0.34 * pulse).clamp(14.0, 60.0)),
+                1.0,
+                |_| smearor_color(AccentColor::SelectiveYellow),
+            );
+        }
+        GamePhase::Cleared => {
+            append_curved_text(
+                target,
+                &l10n().message("banner-cleared"),
+                TextRing { center, radius, at },
+                Distance::new((corridor * 0.36).clamp(16.0, 64.0)),
+                1.0,
+                |_| smearor_color(AccentColor::Malachite),
+            );
+            // The reward: pacman's joy dance on the stage's center.
+            crate::nodes::pacman::append_joy(target, stashed);
+        }
+        GamePhase::GameOver => {
+            let [score, record] = scoreboard(stashed);
+            let items = [
+                CarouselItem {
+                    text: l10n().message("banner-game-over"),
+                    size: 0.34,
+                    color: smearor_color(AccentColor::MexicanPink),
+                },
+                CarouselItem {
+                    text: l10n().message("hint-start"),
+                    size: 0.28,
+                    color: Board::INK,
+                },
+                score,
+                record,
+            ];
+            let item = &items[(anim / ITEM_SECONDS) as usize % items.len()];
+            append_curved_text(
+                target,
+                &item.text,
+                TextRing { center, radius, at },
+                Distance::new((corridor * item.size).clamp(13.0, 60.0)),
+                1.0,
+                |_| item.color,
+            );
+        }
+        GamePhase::Title | GamePhase::Intermission => {
+            let title = l10n().message("banner-title");
+            let [score, record] = scoreboard(stashed);
+            let items = [title, l10n().message("hint-start"), score.text, record.text];
+            let index = (anim / ITEM_SECONDS) as usize % items.len();
+            if index == 0 {
+                // The wordmark: p-ARC-man, ARC in brand blue on the
+                // pacman-yellow hull.
+                let arc_at = items[0].find("ARC").unwrap_or(usize::MAX);
+                let hull = smearor_color(AccentColor::SelectiveYellow);
+                let arc = smearor_color(AccentColor::CelestialBlue);
+                append_curved_text(
+                    target,
+                    &items[0],
+                    TextRing { center, radius, at },
+                    Distance::new((corridor * 0.4).clamp(18.0, 72.0)),
+                    1.0,
+                    |i| {
+                        if (arc_at..arc_at + 3).contains(&i) { arc } else { hull }
+                    },
+                );
+            } else {
+                let item = &items[index];
+                append_curved_text(target, item, TextRing { center, radius, at }, Distance::new((corridor * 0.28).clamp(12.0, 44.0)), 1.0, ink);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The intermission's trailing scoreboard - the demo pacman drags
+/// "PUNKTE n" behind him, rotated to face outward like the ring
+/// texts so the side he passes reads it upright.
+pub(crate) fn append_demo_score(target: &mut CairoTarget, stashed: &Stashed) {
+    let arena = &stashed.arena;
+    let corridor = arena.corridor().as_f64();
+    let center = arena.center();
+    let pose = stashed.snapshot.pacman;
+    let mut args = FluentArgs::new();
+    args.set("score", stashed.snapshot.demo_score.value());
+    let text = l10n().message_with("score-label", Some(&args));
+    let size = Distance::new((corridor * 0.22).clamp(11.0, 36.0));
+    let ctx = target.context();
+    select_font(ctx, size);
+    // Behind his back: radius + half the label + a little gap.
+    let heading = pose.heading.as_f64();
+    let forward = Vec2::<Pixels>::new(heading.cos(), heading.sin());
+    let mut pos = pose.position - forward * (pose.radius.as_f64() + text_advance(ctx, &text) / 2.0 + corridor * 0.12);
+    // Never let the tag drift off the board's rim.
+    let from_center = pos - center;
+    let max_radius = arena.radius().as_f64() - corridor * 0.15;
+    if from_center.magnitude_f64() > max_radius {
+        pos = center + from_center.normalized() * max_radius;
+    }
+    // Rotate like a ring letter: the text's top faces away from
+    // the center, readable from the side pacman is nearest to.
+    let face = RotationRad::new(from_center.direction().as_f64() + FRAC_PI_2);
+    append_label(target, &text, pos, face, size, 1.0, Board::INK);
+}
+
+/// `crate::palette::smearor` - shortened for the call sites above.
+fn smearor_color(accent: AccentColor) -> Color<f64> {
+    crate::palette::smearor(accent)
+}
