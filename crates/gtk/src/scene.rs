@@ -36,6 +36,7 @@ use parcman_model::GameConfig;
 use parcman_model::GameEvent;
 use parcman_model::GamePhase;
 use parcman_model::Maze;
+use parcman_model::TrollHair;
 use parcman_tangibles::Endpoint;
 use smearor_commons_buffer::SpareEntry;
 use smearor_commons_buffer::SparePool;
@@ -435,7 +436,7 @@ impl Scene {
             maze: maze.clone(),
             arena,
             dots,
-            ghost_hair: engine.config().ghost_hair == parcman_model::GhostHair::On,
+            troll_hair: engine.config().troll_hair == TrollHair::On,
         });
         self.scene_widget.queue_draw();
         // The static layer re-rasterizes only when its key changes -

@@ -1,11 +1,11 @@
 //! [`GameConfig`] - the tunable rules and sizes of a run.
 
 use crate::GhostCount;
-use crate::GhostHair;
 use crate::GhostPortals;
 use crate::Lives;
 use crate::ModeCycles;
 use crate::Score;
+use crate::TrollHair;
 use serde::Deserialize;
 use serde::Serialize;
 use smearor_commons_geometry::Distance;
@@ -62,8 +62,8 @@ pub struct GameConfig {
     /// Whether the hunters may use the portal edges - off, on or
     /// unlocked by the rising level.
     pub ghost_portals: GhostPortals,
-    /// Whether the ghosts wear the troll hair on their domes.
-    pub ghost_hair: GhostHair,
+    /// Whether pacman and the ghosts wear the troll hair.
+    pub troll_hair: TrollHair,
     /// The score awarding an extra life - once per run.
     pub extra_life_at: Score,
     /// The base points of a ghost chain - each frightened ghost
@@ -117,7 +117,7 @@ impl Default for GameConfig {
             lives: Lives(3),
             ghost_count: GhostCount(2),
             ghost_portals: GhostPortals::default(),
-            ghost_hair: GhostHair::default(),
+            troll_hair: TrollHair::default(),
             extra_life_at: Score(10_000),
             ghost_chain_base: Score(200),
             dot_points: Score(10),

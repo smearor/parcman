@@ -28,8 +28,8 @@ use gtk4::ToggleButton;
 use gtk4::Widget;
 use gtk4::prelude::*;
 use parcman_engine::ParcmanEngine;
-use parcman_model::GhostHair;
 use parcman_model::GhostPortals;
+use parcman_model::TrollHair;
 use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Fraction;
 use std::cell::RefCell;
@@ -149,12 +149,12 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
     }));
 
     let hair_options = [l10n().message("portal-off"), l10n().message("portal-on")];
-    let hair_index = engine.borrow().config().ghost_hair.index();
+    let hair_index = engine.borrow().config().troll_hair.index();
     page.append(&toggle_group(&l10n().message("ghost-hair"), &hair_options, hair_index, {
         let engine = engine.clone();
         let shared = shared.clone();
         move |index| {
-            engine.borrow_mut().update_config(|config| config.ghost_hair = GhostHair::at(index));
+            engine.borrow_mut().update_config(|config| config.troll_hair = TrollHair::at(index));
             shared.needs_frame.set(true);
             (shared.persist)();
         }

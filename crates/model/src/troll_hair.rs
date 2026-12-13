@@ -1,21 +1,22 @@
-//! [`GhostHair`] - whether the ghosts wear the troll hair.
+//! [`TrollHair`] - whether the actors wear the troll hair.
 
 use serde::Deserialize;
 use serde::Serialize;
 
-/// Whether the ghosts wear the troll hair - the brand's mascot
-/// look on their domes, like the icon set's ghosts.
+/// Whether the actors wear the troll hair - the brand's mascot
+/// look on pacman's head and the ghosts' domes, like the icon
+/// set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum GhostHair {
-    /// Bare domes - the classic arcade look.
+pub enum TrollHair {
+    /// Bare heads - the classic arcade look.
     Off,
-    /// The troll hair sits on every ghost's dome.
+    /// The troll hair sits on pacman and every ghost.
     #[default]
     On,
 }
 
-impl GhostHair {
+impl TrollHair {
     /// All variants in card-toggle order.
     pub const ALL: [Self; 2] = [Self::Off, Self::On];
 

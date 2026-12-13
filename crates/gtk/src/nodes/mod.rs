@@ -16,6 +16,7 @@ pub(crate) mod paths;
 mod stashed;
 mod text;
 mod text_ring;
+mod troll_hair;
 
 pub use dynamic::append_dynamic;
 pub use stashed::Stashed;

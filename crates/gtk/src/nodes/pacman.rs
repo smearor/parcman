@@ -16,6 +16,7 @@ use smearor_commons_drawing::StrokeArc;
 use smearor_commons_drawing::StrokeCircle;
 use smearor_commons_geometry::Arc;
 use smearor_commons_geometry::Circle;
+use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
@@ -63,6 +64,14 @@ pub(crate) fn append_pacman(target: &mut CairoTarget, stashed: &Stashed) {
             ))
             .ok();
         append_face(target, pose.position, radius, heading, pose.joy, pose.alpha);
+        if stashed.troll_hair {
+            // The troll hair sits on his head's top - it stays up
+            // whatever direction the mouth faces, swaying on its
+            // own phase beside the ghosts'.
+            let base = Vec2::new(pose.position.x, pose.position.y - radius);
+            let color = crate::palette::smearor(AccentColor::MexicanPink);
+            crate::nodes::troll_hair::append_troll_hair(target, base, Distance::new(radius), stashed.snapshot.anim, RotationRad::new(0.6), color, pose.alpha);
+        }
     }
 }
 
@@ -86,6 +95,13 @@ pub(crate) fn append_joy(target: &mut CairoTarget, stashed: &Stashed) {
     color.apply_rgba(ctx);
     ctx.fill().ok();
     append_face(target, center, radius, heading, Fraction::ONE, Alpha::OPAQUE);
+    if stashed.troll_hair {
+        // The celebration keeps the hair - it stays up through
+        // the pirouettes.
+        let base = Vec2::new(center.x, center.y - radius);
+        let color = crate::palette::smearor(AccentColor::MexicanPink);
+        crate::nodes::troll_hair::append_troll_hair(target, base, Distance::new(radius), stashed.snapshot.anim, RotationRad::new(0.6), color, Alpha::OPAQUE);
+    }
 }
 
 /// The cute face - the air-hockey paddle's look ported to pacman:

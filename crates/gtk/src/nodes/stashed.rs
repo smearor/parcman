@@ -20,7 +20,7 @@ pub struct Stashed {
     /// like `Snapshot::dot_mask` - resolved once per submit so the
     /// overlay only walks the mask.
     pub dots: Vec<Vec2<Pixels>>,
-    /// Whether the ghosts wear the troll hair - resolved from the
+    /// Whether the actors wear the troll hair - resolved from the
     /// config at submit so the painter stays data-driven.
-    pub ghost_hair: bool,
+    pub troll_hair: bool,
 }
