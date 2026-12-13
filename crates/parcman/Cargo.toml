@@ -24,7 +24,7 @@ around the circular labyrinth with multi-touch on the playfield or
 with tangible objects from the detection daemon - wacka-wacka
 included."""
 assets = [
-    ["../../target/release/parcman", "usr/bin/parcman", "755"],
+    ["target/release/parcman", "usr/bin/parcman", "755"],
     ["../gtk/assets/icons/io.smearor.parcman.svg", "usr/share/icons/hicolor/scalable/apps/io.smearor.parcman.svg", "644"],
     ["packaging/io.smearor.parcman.desktop", "usr/share/applications/io.smearor.parcman.desktop", "644"],
     ["packaging/io.smearor.parcman.metainfo.xml", "usr/share/metainfo/io.smearor.parcman.metainfo.xml", "644"],
