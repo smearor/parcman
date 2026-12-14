@@ -24,6 +24,7 @@ pub use ghost::Ghost;
 pub use mover::Mover;
 pub use pacman::MOUTH_MAX;
 pub use pacman::Pacman;
+pub use snapshot::GhostPad;
 pub use snapshot::GhostPose;
 pub use snapshot::PacmanPose;
 pub use snapshot::PortalEnds;

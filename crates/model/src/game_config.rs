@@ -9,11 +9,13 @@ use crate::GhostLure;
 use crate::GhostPortals;
 use crate::Lives;
 use crate::ModeCycles;
+use crate::PlayerCount;
 use crate::RouteDrawing;
 use crate::Score;
 use crate::SlowMotion;
 use crate::TouchPortal;
 use crate::TrollHair;
+use crate::VsSitOut;
 use serde::Deserialize;
 use serde::Serialize;
 use smearor_commons_geometry::Distance;
@@ -95,6 +97,12 @@ pub struct GameConfig {
     pub slow_motion: SlowMotion,
     /// Whether a swipe across a ghost flicks it away.
     pub ghost_flick: GhostFlick,
+    /// The seats at the table - `1` is the solo run, `2..=5` claims
+    /// that many ghosts for human players steering their rim pad.
+    pub player_count: PlayerCount,
+    /// Whether an eaten player ghost stays benched for the rest of
+    /// the level.
+    pub vs_sit_out: VsSitOut,
     /// The score awarding an extra life - once per run.
     pub extra_life_at: Score,
     /// The base points of a ghost chain - each frightened ghost
@@ -157,6 +165,8 @@ impl Default for GameConfig {
             board_rotate: BoardRotate::default(),
             slow_motion: SlowMotion::default(),
             ghost_flick: GhostFlick::default(),
+            player_count: PlayerCount::default(),
+            vs_sit_out: VsSitOut::default(),
             extra_life_at: Score(10_000),
             ghost_chain_base: Score(200),
             dot_points: Score(10),

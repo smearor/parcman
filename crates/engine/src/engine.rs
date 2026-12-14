@@ -15,6 +15,7 @@ use crate::lure::Lure;
 use crate::mover::Mover;
 use crate::pacman::REVERSE_THRESHOLD;
 use crate::portal::Portal;
+use crate::snapshot::GhostPad;
 use crate::snapshot::GhostPose;
 use crate::snapshot::PacmanPose;
 use crate::snapshot::PortalEnds;
@@ -51,6 +52,8 @@ use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
+use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::FRAC_PI_4;
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
 use std::time::Duration;
@@ -104,6 +107,21 @@ const PORTAL_TIME: Duration = Duration::from_secs(6);
 /// The slow motion's time factor - the board runs at ~40 % while
 /// the two fingers hold.
 const SLOWMO_FACTOR: f64 = 0.42;
+
+/// The versus pads' puck radius as a corridor fraction.
+const PAD_RADIUS: f64 = 0.34;
+
+/// How far the pad's rim seat sits inside the board's outer edge,
+/// as a corridor fraction.
+const PAD_SEAT_INSET: f64 = 0.55;
+
+/// The pad's puck travel as a corridor fraction - the stick's
+/// rim.
+const PAD_TRAVEL: f64 = 0.9;
+
+/// The pad's neutral zone as a puck-radius fraction - a rested
+/// puck steers nothing.
+const PAD_DEADZONE: f64 = 0.5;
 
 /// The headless parcman simulation.
 pub struct ParcmanEngine {
@@ -281,6 +299,7 @@ impl ParcmanEngine {
             }
             self.pickups.dots_left = self.pickups.dots_eaten.iter().filter(|flag| !**flag).count() as u32;
         }
+        self.sync_players();
         self.generation += 1;
     }
 
@@ -431,6 +450,69 @@ impl ParcmanEngine {
     /// set and the slow-motion power is on.
     pub fn set_slowmo(&mut self, held: bool) {
         self.slowmo = held;
+    }
+
+    /// The versus pad's puck radius.
+    fn pad_radius(&self) -> Distance<Pixels> {
+        self.arena.corridor() * PAD_RADIUS
+    }
+
+    /// A versus pad's rest spot - radial on the rim, the four
+    /// seats on the diagonals, turning with the board's view spin.
+    fn pad_center(&self, kind: GhostKind) -> Vec2<Pixels> {
+        let seat = RotationRad::new(FRAC_PI_4 + kind.index() as f64 * FRAC_PI_2) + self.arena.spin();
+        let rim = self.arena.radius().as_f64() - self.arena.corridor().as_f64() * PAD_SEAT_INSET;
+        self.arena.center() + Vec2::from_polar(rim, seat)
+    }
+
+    /// The versus pad under `point` - a player ghost's rim marker
+    /// while it may steer.
+    pub fn pad_at(&self, point: Vec2<Pixels>) -> Option<GhostKind> {
+        let reach = self.pad_radius().as_f64() * 1.4;
+        self.ghosts
+            .iter()
+            .filter(|ghost| ghost.player && !ghost.benched)
+            .map(|ghost| ghost.kind)
+            .find(|kind| self.pad_center(*kind).distance_f64(&point) < reach)
+    }
+
+    /// A versus finger drags `kind`'s pad puck: the displacement
+    /// forces the ghost's direction - rested inside the deadzone
+    /// the AI takes the wheel again.
+    pub fn pad_drag(&mut self, kind: GhostKind, point: Vec2<Pixels>) {
+        let travel = self.arena.corridor().as_f64() * PAD_TRAVEL;
+        let deadzone = self.pad_radius().as_f64() * PAD_DEADZONE;
+        let center = self.pad_center(kind);
+        if let Some(ghost) = self.ghosts.iter_mut().find(|ghost| ghost.kind == kind && ghost.player) {
+            let delta = point - center;
+            let len = delta.magnitude_f64();
+            ghost.pad = if len > travel { delta * (travel / len) } else { delta };
+            ghost.steer = if len > deadzone { Some(delta / len) } else { None };
+        }
+    }
+
+    /// A versus finger lets `kind`'s pad go - the puck homes and
+    /// the AI steers again.
+    pub fn pad_release(&mut self, kind: GhostKind) {
+        if let Some(ghost) = self.ghosts.iter_mut().find(|ghost| ghost.kind == kind) {
+            ghost.pad = Vec2::ZERO;
+            ghost.steer = None;
+        }
+    }
+
+    /// Re-marks the versus seats after a config or spawn change -
+    /// `player_count - 1` ghosts in [`GhostKind`] order belong to a
+    /// human.
+    fn sync_players(&mut self) {
+        let seats = usize::from(self.config.player_count.clamped().0.saturating_sub(1));
+        for ghost in self.ghosts.iter_mut() {
+            ghost.player = ghost.kind.index() < seats;
+            if !ghost.player {
+                ghost.steer = None;
+                ghost.pad = Vec2::ZERO;
+                ghost.benched = false;
+            }
+        }
     }
 
     /// Steers pacman towards a board point - the touch gesture: the
@@ -585,6 +667,18 @@ impl ParcmanEngine {
                 b: self.arena.node_position(self.maze.node(portal.b)),
             }),
             slowmo: self.slowmo && self.config.slow_motion.enabled() && self.clock.phase == GamePhase::Playing,
+            pads: self
+                .ghosts
+                .iter()
+                .filter(|ghost| ghost.player)
+                .map(|ghost| GhostPad {
+                    kind: ghost.kind,
+                    center: self.pad_center(ghost.kind),
+                    offset: ghost.pad,
+                    radius: self.pad_radius(),
+                    active: !ghost.benched && ghost.mode != GhostMode::Eaten,
+                })
+                .collect(),
         }
     }
 
@@ -612,11 +706,15 @@ impl ParcmanEngine {
         vec![GameEvent::RunRestarted, GameEvent::Readied]
     }
 
-    /// The next level's maze - same shape rules, new seed.
+    /// The next level's maze - same shape rules, new seed; every
+    /// benched versus player is back in the game.
     fn next_level(&mut self) {
         self.run.level = self.run.level.next();
         self.build_level();
         self.spawn_actors();
+        for ghost in self.ghosts.iter_mut() {
+            ghost.benched = false;
+        }
     }
 
     /// Regenerates the board for the current level and re-deals the
@@ -643,17 +741,23 @@ impl ParcmanEngine {
     }
 
     /// Parks pacman on his spawn and the ghosts in the house with
-    /// their staggered release delays.
+    /// their staggered release delays. Benched versus players keep
+    /// their bench - only a level change frees them.
     fn spawn_actors(&mut self) {
         self.place_pacman(self.maze.pacman_spawn());
         self.pacman_joy = Duration::ZERO;
         self.killer = None;
+        let benched: Vec<GhostKind> = self.ghosts.iter().filter(|ghost| ghost.benched).map(|ghost| ghost.kind).collect();
         let count = usize::from(self.config.ghost_count.clamped().0);
         self.ghosts = GhostKind::ALL
             .iter()
             .take(count)
             .map(|kind| Ghost::in_house(*kind, RELEASE_DELAYS[kind.index()]))
             .collect();
+        for ghost in self.ghosts.iter_mut() {
+            ghost.benched = benched.contains(&ghost.kind);
+        }
+        self.sync_players();
     }
 
     /// Pacman's placement on `spawn`: parked, pre-steered along the
@@ -1062,7 +1166,7 @@ impl ParcmanEngine {
     /// off along the flick's direction at top speed until the
     /// impulse fades.
     fn move_ghost(&mut self, ghost: &mut Ghost, dt: Duration, blinky_pos: Vec2<Pixels>) {
-        if ghost.held {
+        if ghost.benched || ghost.held {
             return;
         }
         if let Some((dir, left)) = ghost.flick {
@@ -1097,8 +1201,15 @@ impl ParcmanEngine {
         if let Some(node) = arrived {
             if node == NodeId::HOUSE && ghost.mode == GhostMode::Eaten {
                 // The eyes reached the house - respawn on the
-                // schedule.
+                // schedule; a player ghost of the versus game
+                // benches instead when the rule asks for it.
                 ghost.mode = self.global_mode();
+                if ghost.player && self.config.vs_sit_out.enabled() {
+                    ghost.benched = true;
+                    ghost.released = false;
+                    ghost.steer = None;
+                    ghost.pad = Vec2::ZERO;
+                }
             }
             // Straight on to the next corridor - no dwell tick.
             if let Some(exit) = self.ghost_departure(ghost, blinky_pos) {
@@ -1166,6 +1277,18 @@ impl ParcmanEngine {
             .collect();
         if exits.is_empty() {
             return None;
+        }
+        // The versus seat's thumb: a dragging pad forces the
+        // direction - the exit best aligned with the pull wins,
+        // U-turns included. Eaten eyes always run home themselves.
+        if ghost.mode != GhostMode::Eaten
+            && let Some(dir) = ghost.steer
+        {
+            return exits
+                .iter()
+                .map(|exit| (self.arena.edge_tangent(&self.maze, exit.edge, Fraction::ZERO, exit.to).dot::<f64>(&dir), exit))
+                .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(_, exit)| *exit);
         }
         // The demo's shy ghosts: whatever exit maximizes their
         // graph distance to pacman wins - ties draw lots.

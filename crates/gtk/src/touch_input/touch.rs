@@ -27,4 +27,10 @@ pub(super) enum Touch {
         /// The recent positions - the flick's velocity sample.
         trail: VecDeque<(Instant, Vec2<Pixels>)>,
     },
+    /// A versus player's finger on their rim pad - dragging the
+    /// puck bends their ghost's direction.
+    Pad {
+        /// The pad's ghost.
+        kind: GhostKind,
+    },
 }

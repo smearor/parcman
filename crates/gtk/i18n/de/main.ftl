@@ -45,3 +45,5 @@ banner-cleared = GESCHAFFT!
 banner-game-over = GAME OVER
 banner-title = PARCMAN
 hint-start = Tippen zum Starten
+player-count = Spieler
+vs-sit-out = Gefressene pausieren

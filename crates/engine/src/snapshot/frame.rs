@@ -2,6 +2,7 @@
 
 use crate::GhostPose;
 use crate::PacmanPose;
+use crate::snapshot::GhostPad;
 use crate::snapshot::PortalEnds;
 use parcman_model::Fraction;
 use parcman_model::GamePhase;
@@ -64,4 +65,7 @@ pub struct Snapshot {
     pub portal: Option<PortalEnds>,
     /// Whether the two-finger slow motion dilates time this tick.
     pub slowmo: bool,
+    /// The versus players' steering pads on the rim - empty in the
+    /// solo game.
+    pub pads: Vec<GhostPad>,
 }

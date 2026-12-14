@@ -89,6 +89,14 @@ impl TouchTracker {
             return;
         }
         let Some(point) = point else { return };
+        // The versus seats claim their rim pads first - a pad
+        // contact steers its ghost, never a route.
+        if let Some(kind) = engine.pad_at(point) {
+            self.touches.insert(contact, Touch::Pad { kind });
+            engine.pad_drag(kind, point);
+            self.sync_slowmo(engine);
+            return;
+        }
         let ghost = (engine.config().ghost_hold.enabled() || engine.config().ghost_flick.enabled())
             .then(|| engine.ghost_at(point))
             .flatten();
@@ -161,6 +169,7 @@ impl TouchTracker {
                     trail.pop_front();
                 }
             }
+            Some(Touch::Pad { kind }) => engine.pad_drag(*kind, point),
             None => {}
         }
         self.sync_slowmo(engine);
@@ -200,6 +209,7 @@ impl TouchTracker {
                 }
                 engine.hold_ghost(kind, false);
             }
+            Some(Touch::Pad { kind }) => engine.pad_release(kind),
             None => {}
         }
         if self.lead.as_ref() == Some(&contact) {

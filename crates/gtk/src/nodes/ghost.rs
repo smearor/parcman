@@ -44,8 +44,9 @@ fn hair_color(kind: GhostKind) -> Color<f64> {
 
 /// The ghost silhouette centered on the origin, `r` body radius:
 /// dome arc over the top, straight sides, a zigzag hem - the arcade
-/// ghost in one closed path.
-fn ghost_path(ctx: &Context, r: f64) {
+/// ghost in one closed path. The versus pads stamp it as their
+/// marker too.
+pub(crate) fn ghost_path(ctx: &Context, r: f64) {
     let dome_top = -0.25 * r;
     let hem = 0.95 * r;
     ctx.move_to(-r, hem);

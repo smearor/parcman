@@ -141,6 +141,24 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
         }
     }));
 
+    let player_options = ["1", "2", "3", "4", "5"].map(String::from);
+    page.append(&toggle_group(
+        &l10n().message("player-count"),
+        &player_options,
+        engine.borrow().config().player_count.clamped().0.saturating_sub(1) as usize,
+        {
+            let engine = engine.clone();
+            let shared = shared.clone();
+            move |index| {
+                engine
+                    .borrow_mut()
+                    .update_config(|config| config.player_count = parcman_model::PlayerCount((index + 1) as u8));
+                shared.needs_frame.set(true);
+                (shared.persist)();
+            }
+        },
+    ));
+
     page.append(&slider(&l10n().message("speed-pacman"), 0.4..=2.0, engine.borrow().config().pacman_speed_factor.as_f64(), {
         let engine = engine.clone();
         let shared = shared.clone();

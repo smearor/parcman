@@ -12,6 +12,7 @@ mod dynamic;
 mod ghost;
 mod hud;
 mod pacman;
+mod pads;
 pub(crate) mod paths;
 mod powers;
 mod stashed;

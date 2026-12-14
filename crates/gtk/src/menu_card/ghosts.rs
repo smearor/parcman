@@ -79,6 +79,25 @@ pub(crate) fn ghosts_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardSh
         }));
     }
 
+    // The versus bench: an eaten player ghost sits the level out.
+    let sitout_options = [l10n().message("portal-off"), l10n().message("portal-on")];
+    page.append(&super::toggle_group(
+        &l10n().message("vs-sit-out"),
+        &sitout_options,
+        engine.borrow().config().vs_sit_out.index(),
+        {
+            let engine = engine.clone();
+            let shared = shared.clone();
+            move |index| {
+                engine
+                    .borrow_mut()
+                    .update_config(|config| config.vs_sit_out = parcman_model::VsSitOut::at(index));
+                shared.needs_frame.set(true);
+                (shared.persist)();
+            }
+        },
+    ));
+
     page.append(&super::slider(
         &l10n().message("speed-ghost"),
         0.4..=2.0,

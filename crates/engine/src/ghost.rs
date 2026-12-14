@@ -33,6 +33,18 @@ pub struct Ghost {
     /// The flick's impulse - direction and remaining time while
     /// the flicked ghost shoots off before regrouping.
     pub flick: Option<(Vec2<Pixels>, Duration)>,
+    /// Whether a human owns this ghost's rim pad in the versus
+    /// game.
+    pub player: bool,
+    /// The pad player's forced direction while their finger drags
+    /// the rim marker - overrides the AI's target choice.
+    pub steer: Option<Vec2<Pixels>>,
+    /// The pad puck's current displacement off its rest spot - the
+    /// renderer slides the marker with it.
+    pub pad: Vec2<Pixels>,
+    /// Whether an eaten player ghost sits the level out in the
+    /// house - the versus bench rule.
+    pub benched: bool,
 }
 
 impl Ghost {
@@ -48,6 +60,10 @@ impl Ghost {
             wind: Vec2::ZERO,
             held: false,
             flick: None,
+            player: false,
+            steer: None,
+            pad: Vec2::ZERO,
+            benched: false,
         }
     }
 
