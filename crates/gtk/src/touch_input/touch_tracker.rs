@@ -6,6 +6,7 @@ use gtk4::gdk::Event;
 use gtk4::gdk::EventType;
 use parcman_engine::ParcmanEngine;
 use smearor_commons_geometry::Pixels;
+use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -30,13 +31,14 @@ const STEER_SWIPE: Duration = Duration::from_millis(250);
 /// The first free finger leads pacman's guidance so two hands
 /// cannot scribble over each other - a drawn route with the
 /// route-drawing power on, the classic pulled string otherwise. A
-/// second free finger pairs the two contacts as portal ends, and
-/// any two free contacts held together dilate time. Contacts
+/// second free finger pairs the two contacts as portal ends (or,
+/// with the portal off, as the board twist's handles), and any
+/// two free contacts held together dilate time. Contacts
 /// landing on a ghost grab it - the powers stay config-gated
 /// inside the engine calls. A press while the run idles (`Title`,
 /// `GameOver`) starts the run instead. Mouse presses behave like
 /// a one-sequence touch so the powers stay testable on a desktop.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct TouchTracker {
     /// Every live contact's gesture.
     touches: HashMap<Contact, Touch>,
@@ -45,6 +47,22 @@ pub struct TouchTracker {
     lead: Option<Contact>,
     /// The two contacts paired as the portal's ends.
     portal_pair: Option<[Contact; 2]>,
+    /// The two contacts twisting the board's view.
+    spin_pair: Option<[Contact; 2]>,
+    /// The spin pair's last measured finger-to-finger angle.
+    spin_angle: RotationRad,
+}
+
+impl Default for TouchTracker {
+    fn default() -> Self {
+        Self {
+            touches: HashMap::new(),
+            lead: None,
+            portal_pair: None,
+            spin_pair: None,
+            spin_angle: RotationRad::ZERO,
+        }
+    }
 }
 
 impl TouchTracker {
@@ -98,12 +116,22 @@ impl TouchTracker {
                     self.lead = Some(contact.clone());
                 }
                 // A second free finger pairs the two contacts into
-                // the portal's endpoints.
+                // the portal's endpoints - or, with that power off,
+                // into the board twist's handles.
                 let pair = (engine.config().touch_portal.enabled() && self.portal_pair.is_none())
                     .then(|| self.route_contacts().find(|other| *other != contact))
                     .flatten();
                 if let Some(other) = pair {
                     self.portal_pair = Some([contact.clone(), other]);
+                }
+                let spin = (engine.config().board_rotate.enabled() && self.spin_pair.is_none())
+                    .then(|| self.route_contacts().find(|other| *other != contact && !self.paired(other)))
+                    .flatten();
+                if let Some(other) = spin
+                    && let (Some(a), Some(b)) = (self.position(&contact), self.position(&other))
+                {
+                    self.spin_angle = (a - b).direction();
+                    self.spin_pair = Some([contact.clone(), other]);
                 }
                 Self::guide(engine, point);
             }
@@ -118,8 +146,10 @@ impl TouchTracker {
         match self.touches.get_mut(&contact) {
             Some(Touch::Route { pos, .. }) => {
                 *pos = point;
-                if self.portal_pair.as_ref().is_some_and(|pair| pair.contains(&contact)) {
+                if self.paired(&contact) {
                     self.refresh_portal(engine);
+                } else if self.spinning(&contact) {
+                    self.refresh_spin(engine);
                 } else if self.lead.as_ref() == Some(&contact) {
                     Self::guide(engine, point);
                 }
@@ -140,7 +170,7 @@ impl TouchTracker {
     /// still long presses drop the lure, quick swipes steer and
     /// quick taps abort the route, pairs dissolve.
     fn end(&mut self, contact: Contact, engine: &mut ParcmanEngine) {
-        let was_paired = self.portal_pair.as_ref().is_some_and(|pair| pair.contains(&contact));
+        let was_paired = self.paired(&contact) || self.spinning(&contact);
         match self.touches.remove(&contact) {
             Some(Touch::Route { pos, start, down }) if !was_paired => {
                 let deadzone = engine.arena().corridor().as_f64() * 0.45;
@@ -175,8 +205,11 @@ impl TouchTracker {
         if self.lead.as_ref() == Some(&contact) {
             self.lead = self.touches.keys().next().cloned();
         }
-        if self.portal_pair.as_ref().is_some_and(|pair| pair.contains(&contact)) {
+        if self.paired(&contact) {
             self.portal_pair = None;
+        }
+        if self.spinning(&contact) {
+            self.spin_pair = None;
         }
         self.sync_slowmo(engine);
     }
@@ -205,6 +238,28 @@ impl TouchTracker {
         match self.touches.get(contact) {
             Some(Touch::Route { pos, .. }) => Some(*pos),
             _ => None,
+        }
+    }
+
+    /// Whether `contact` is one of the portal's ends.
+    fn paired(&self, contact: &Contact) -> bool {
+        self.portal_pair.as_ref().is_some_and(|pair| pair.contains(contact))
+    }
+
+    /// Whether `contact` is one of the board twist's handles.
+    fn spinning(&self, contact: &Contact) -> bool {
+        self.spin_pair.as_ref().is_some_and(|pair| pair.contains(contact))
+    }
+
+    /// Feeds the board twist from the paired contacts - the angle
+    /// the two fingers span turns the whole view.
+    fn refresh_spin(&mut self, engine: &mut ParcmanEngine) {
+        if let Some([a, b]) = &self.spin_pair
+            && let (Some(a), Some(b)) = (self.position(a), self.position(b))
+        {
+            let angle = (a - b).direction();
+            engine.spin_board(self.spin_angle.signed_delta_to(angle));
+            self.spin_angle = angle;
         }
     }
 

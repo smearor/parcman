@@ -10,6 +10,7 @@ use gtk4::Orientation;
 use gtk4::Widget;
 use gtk4::prelude::*;
 use parcman_engine::ParcmanEngine;
+use parcman_model::BoardRotate;
 use parcman_model::DeadReset;
 use parcman_model::RouteDrawing;
 use parcman_model::SlowMotion;
@@ -51,14 +52,16 @@ pub(crate) fn tuning_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardSh
     // The board-directed touch powers - beginner assists and
     // mischief, all off by default.
     let power_options = [l10n().message("portal-off"), l10n().message("portal-on")];
-    let powers: [(&str, PowerSetter); 3] = [
+    let powers: [(&str, PowerSetter); 4] = [
         ("power-route", power_setter(|config, index| config.route_drawing = RouteDrawing::at(index))),
         ("power-portal", power_setter(|config, index| config.touch_portal = TouchPortal::at(index))),
+        ("power-spin", power_setter(|config, index| config.board_rotate = BoardRotate::at(index))),
         ("power-slowmo", power_setter(|config, index| config.slow_motion = SlowMotion::at(index))),
     ];
     let power_indices = [
         engine.borrow().config().route_drawing.index(),
         engine.borrow().config().touch_portal.index(),
+        engine.borrow().config().board_rotate.index(),
         engine.borrow().config().slow_motion.index(),
     ];
     for ((key, set), initial) in powers.into_iter().zip(power_indices) {

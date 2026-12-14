@@ -33,6 +33,7 @@ power-portal = Finger-Portal
 power-slowmo = Zeitlupe
 power-flick = Geist-Schnipser
 power-route = Route malen
+power-spin = Brett-Drehung
 portal-off = aus
 portal-on = an
 portal-dynamic = dyn.

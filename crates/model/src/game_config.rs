@@ -1,5 +1,6 @@
 //! [`GameConfig`] - the tunable rules and sizes of a run.
 
+use crate::BoardRotate;
 use crate::DeadReset;
 use crate::GhostCount;
 use crate::GhostFlick;
@@ -87,6 +88,9 @@ pub struct GameConfig {
     /// Whether two simultaneous touches open a temporary portal
     /// between their spots.
     pub touch_portal: TouchPortal,
+    /// Whether two free fingers may twist the board's view - a
+    /// purely visual rotation toward one side of the table.
+    pub board_rotate: BoardRotate,
     /// Whether a two-finger hold dilates time on the board.
     pub slow_motion: SlowMotion,
     /// Whether a swipe across a ghost flicks it away.
@@ -150,6 +154,7 @@ impl Default for GameConfig {
             ghost_lure: GhostLure::default(),
             route_drawing: RouteDrawing::default(),
             touch_portal: TouchPortal::default(),
+            board_rotate: BoardRotate::default(),
             slow_motion: SlowMotion::default(),
             ghost_flick: GhostFlick::default(),
             extra_life_at: Score(10_000),

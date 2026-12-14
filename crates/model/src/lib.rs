@@ -10,6 +10,7 @@
 
 mod accent_color;
 mod arena;
+mod board_rotate;
 mod dead_reset;
 mod door_count;
 mod dot;
@@ -51,6 +52,7 @@ mod union_find;
 
 pub use accent_color::AccentColor;
 pub use arena::Arena;
+pub use board_rotate::BoardRotate;
 pub use dead_reset::DeadReset;
 pub use door_count::DoorCount;
 pub use dot::Dot;

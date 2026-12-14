@@ -419,6 +419,14 @@ impl ParcmanEngine {
         self.portal = Some(Portal { a, b, left: PORTAL_TIME });
     }
 
+    /// Twists the board's view by `delta` - the two-finger rotate's
+    /// purely visual offset; ignored while the power is off.
+    pub fn spin_board(&mut self, delta: RotationRad) {
+        if self.config.board_rotate.enabled() {
+            self.arena.spin_by(delta);
+        }
+    }
+
     /// The two-finger hold's flag - `step` dilates time while it is
     /// set and the slow-motion power is on.
     pub fn set_slowmo(&mut self, held: bool) {

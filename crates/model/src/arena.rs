@@ -48,6 +48,16 @@ pub struct Arena {
     rings: RingCount,
     /// The angular sector count.
     spokes: SpokeCount,
+    /// The two-finger twist's view rotation - a pure layout offset
+    /// every board coordinate shares, so drawing and hit mapping
+    /// stay consistent.
+    #[serde(default = "no_spin")]
+    spin: RotationRad,
+}
+
+/// No view twist - the board sits as authored.
+fn no_spin() -> RotationRad {
+    RotationRad::ZERO
 }
 
 impl Arena {
@@ -64,6 +74,7 @@ impl Arena {
             house_radius: corridor * 0.9,
             rings: spec.rings.clamped(),
             spokes: spec.spokes.clamped(),
+            spin: RotationRad::ZERO,
         }
     }
 
@@ -97,6 +108,17 @@ impl Arena {
         self.spokes
     }
 
+    /// The view rotation the two-finger twist left on the board.
+    pub fn spin(&self) -> RotationRad {
+        self.spin
+    }
+
+    /// Rotates the board's view by `delta` - topology untouched,
+    /// every laid-out coordinate turns together.
+    pub fn spin_by(&mut self, delta: RotationRad) {
+        self.spin += delta;
+    }
+
     /// The surface-space square the disc is inscribed in.
     pub fn bounds(&self) -> Rect<Pixels> {
         let diameter = self.radius.as_f64() * 2.0;
@@ -104,9 +126,10 @@ impl Arena {
     }
 
     /// The angle of `spoke` - `0` points down, increasing spokes run
-    /// counter-clockwise on screen.
+    /// counter-clockwise on screen; the board's view `spin` turns
+    /// them all together.
     pub fn spoke_angle(&self, spoke: SpokeIndex) -> RotationRad {
-        RotationRad::new(SPOKE_ZERO_ANGLE - 2.0 * PI * f64::from(spoke.0) / f64::from(self.spokes.0.max(1)))
+        RotationRad::new(SPOKE_ZERO_ANGLE - 2.0 * PI * f64::from(spoke.0) / f64::from(self.spokes.0.max(1))) + self.spin
     }
 
     /// The angle step between adjacent spokes.

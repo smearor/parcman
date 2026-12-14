@@ -33,6 +33,7 @@ power-portal = Touch portal
 power-slowmo = Slow motion
 power-flick = Ghost flick
 power-route = Route drawing
+power-spin = Board twist
 portal-off = off
 portal-on = on
 portal-dynamic = dyn.
