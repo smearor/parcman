@@ -28,7 +28,7 @@ smearor-commons-layer = { git = "https://github.com/smearor/smearor-commons.git"
 smearor-commons-physics = { git = "https://github.com/smearor/smearor-commons.git", features = ["timing"] }
 smearor-commons-input = { git = "https://github.com/smearor/smearor-commons.git", features = ["gtk4"] }
 smearor-commons-timing = { git = "https://github.com/smearor/smearor-commons.git" }
-smearor-commons-xdg = { git = "https://github.com/smearor/smearor-commons.git" }
+smearor-commons-xdg = { git = "https://github.com/smearor/smearor-commons.git", features = ["serde_json"] }
 tangible-objects-client = { git = "https://github.com/smearor/tangible-objects-rs.git" }
 tangible-objects-model = { git = "https://github.com/smearor/tangible-objects-rs.git" }
 # core

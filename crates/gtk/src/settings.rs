@@ -9,7 +9,6 @@ use serde::Serialize;
 use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Fraction;
 use smearor_commons_xdg::AppDirs;
-use tracing::warn;
 
 /// The settings file name inside the app's config dir.
 const FILE: &str = "parcman.json";
@@ -62,29 +61,13 @@ impl Settings {
         let Some(path) = AppDirs::new("parcman").config_file(FILE) else {
             return Self::default();
         };
-        std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        smearor_commons_xdg::load_json(&path)
     }
 
     /// Writes the settings back - failures only log, a read-only
     /// config dir must not take the session down.
     pub fn save(&self) {
-        let dirs = AppDirs::new("parcman");
-        let Some(dir) = dirs.config_dir() else { return };
-        if let Err(error) = std::fs::create_dir_all(&dir) {
-            warn!(%error, "config dir unavailable - settings not persisted");
-            return;
-        }
-        let Some(path) = dirs.config_file(FILE) else { return };
-        match serde_json::to_string_pretty(self) {
-            Ok(json) => {
-                if let Err(error) = std::fs::write(&path, json) {
-                    warn!(%error, "settings write failed");
-                }
-            }
-            Err(error) => warn!(%error, "settings serialization failed"),
-        }
+        let Some(path) = AppDirs::new("parcman").config_file(FILE) else { return };
+        smearor_commons_xdg::save_json(&path, self);
     }
 }
