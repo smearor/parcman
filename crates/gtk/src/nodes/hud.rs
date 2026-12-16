@@ -9,6 +9,7 @@
 //! celestial blue.
 
 use crate::i18n::l10n;
+use crate::labels::Labels;
 use crate::nodes::Stashed;
 use crate::nodes::paths::annulus_path;
 use crate::nodes::paths::house_band;
@@ -20,7 +21,6 @@ use crate::nodes::text::text_advance;
 use crate::nodes::text_ring::TextRing;
 use crate::palette::Board;
 use cairo::FillRule;
-use fluent_bundle::FluentArgs;
 use parcman_model::AccentColor;
 use parcman_model::Arena;
 use parcman_model::GamePhase;
@@ -31,6 +31,7 @@ use smearor_commons_geometry::Distance;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
+use smearor_commons_i18n::fl;
 use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
@@ -55,11 +56,9 @@ pub(crate) fn append_hud(target: &mut CairoTarget, stashed: &Stashed) {
     let ink = |_| Board::INK;
     match (anim / ITEM_SECONDS) as usize % 3 {
         0 => {
-            let mut args = FluentArgs::new();
-            args.set("score", stashed.snapshot.score.value());
             append_curved_text(
                 target,
-                &l10n().message_with("score-label", Some(&args)),
+                &fl!(l10n(), Labels::ScoreLabel, score = stashed.snapshot.score.value()),
                 TextRing { center, radius, at },
                 Distance::new((corridor * 0.3).clamp(12.0, 48.0)),
                 0.95,
@@ -67,12 +66,9 @@ pub(crate) fn append_hud(target: &mut CairoTarget, stashed: &Stashed) {
             );
         }
         1 => {
-            let mut args = FluentArgs::new();
-            args.set("score", stashed.snapshot.high.value());
-            args.set("level", stashed.snapshot.level.0);
             append_curved_text(
                 target,
-                &l10n().message_with("high-level-label", Some(&args)),
+                &fl!(l10n(), Labels::HighLevelLabel, score = stashed.snapshot.high.value(), level = stashed.snapshot.level.0),
                 TextRing { center, radius, at },
                 Distance::new((corridor * 0.22).clamp(10.0, 36.0)),
                 0.7,
@@ -148,12 +144,8 @@ struct CarouselItem {
 /// The score/record pair the carousels rotate through after the
 /// phase's own messages.
 fn scoreboard(stashed: &Stashed) -> [CarouselItem; 2] {
-    let mut args = FluentArgs::new();
-    args.set("score", stashed.snapshot.score.value());
-    let score = l10n().message_with("score-label", Some(&args));
-    let mut args = FluentArgs::new();
-    args.set("score", stashed.snapshot.high.value());
-    let record = l10n().message_with("record-label", Some(&args));
+    let score = fl!(l10n(), Labels::ScoreLabel, score = stashed.snapshot.score.value());
+    let record = fl!(l10n(), Labels::RecordLabel, score = stashed.snapshot.high.value());
     [
         CarouselItem {
             text: score,
@@ -187,7 +179,7 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
             let pulse = 0.85 + 0.15 * (anim * 6.0).sin().abs();
             append_curved_text(
                 target,
-                &l10n().message("banner-ready"),
+                &fl!(l10n(), Labels::BannerReady),
                 TextRing { center, radius, at },
                 Distance::new((corridor * 0.34 * pulse).clamp(14.0, 60.0)),
                 1.0,
@@ -197,7 +189,7 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
         GamePhase::Cleared => {
             append_curved_text(
                 target,
-                &l10n().message("banner-cleared"),
+                &fl!(l10n(), Labels::BannerCleared),
                 TextRing { center, radius, at },
                 Distance::new((corridor * 0.36).clamp(16.0, 64.0)),
                 1.0,
@@ -210,12 +202,12 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
             let [score, record] = scoreboard(stashed);
             let items = [
                 CarouselItem {
-                    text: l10n().message("banner-game-over"),
+                    text: fl!(l10n(), Labels::BannerGameOver),
                     size: 0.34,
                     color: smearor_color(AccentColor::MexicanPink),
                 },
                 CarouselItem {
-                    text: l10n().message("hint-start"),
+                    text: fl!(l10n(), Labels::HintStart),
                     size: 0.28,
                     color: Board::INK,
                 },
@@ -233,9 +225,9 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
             );
         }
         GamePhase::Title | GamePhase::Intermission => {
-            let title = l10n().message("banner-title");
+            let title = fl!(l10n(), Labels::BannerTitle);
             let [score, record] = scoreboard(stashed);
-            let items = [title, l10n().message("hint-start"), score.text, record.text];
+            let items = [title, fl!(l10n(), Labels::HintStart), score.text, record.text];
             let index = (anim / ITEM_SECONDS) as usize % items.len();
             if index == 0 {
                 // The wordmark: p-ARC-man, ARC in brand blue on the
@@ -270,9 +262,7 @@ pub(crate) fn append_demo_score(target: &mut CairoTarget, stashed: &Stashed) {
     let corridor = arena.corridor().as_f64();
     let center = arena.center();
     let pose = stashed.snapshot.pacman;
-    let mut args = FluentArgs::new();
-    args.set("score", stashed.snapshot.demo_score.value());
-    let text = l10n().message_with("score-label", Some(&args));
+    let text = fl!(l10n(), Labels::ScoreLabel, score = stashed.snapshot.demo_score.value());
     let size = Distance::new((corridor * 0.22).clamp(11.0, 36.0));
     let ctx = target.context();
     select_font(ctx, size);

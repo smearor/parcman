@@ -12,6 +12,7 @@ pub use menu_handles::MenuHandles;
 
 use crate::InputMode;
 use crate::i18n::l10n;
+use crate::labels::Labels;
 use floating_board::BoundsMode;
 use floating_board::Card;
 use floating_board::CardAnchor;
@@ -33,6 +34,9 @@ use parcman_engine::ParcmanEngine;
 use parcman_model::GameConfig;
 use smearor_commons_color::Alpha;
 use smearor_commons_geometry::Fraction;
+use smearor_commons_i18n::LabelI18nExt;
+use smearor_commons_i18n::WithLabelI18nExt;
+use smearor_commons_i18n::fl;
 use std::cell::RefCell;
 use std::rc::Rc;
 use tracing::warn;
@@ -57,19 +61,19 @@ pub fn build(board: &FloatingBoard, engine: Rc<RefCell<ParcmanEngine>>, shared: 
     let score = Label::new(None);
     content.append(&score);
 
-    let status = Label::new(Some(&l10n().message("input-touch")));
+    let status = Label::new_i18n(l10n(), Labels::InputTouch);
     content.append(&status);
 
     let notebook = Notebook::new();
-    notebook.append_page(&game_page(engine.clone(), &shared), Some(&Label::new(Some(&l10n().message("tab-game")))));
-    notebook.append_page(&ghosts::ghosts_page(engine.clone(), &shared), Some(&Label::new(Some(&l10n().message("tab-ghosts")))));
-    notebook.append_page(&tuning::tuning_page(engine.clone(), &shared), Some(&Label::new(Some(&l10n().message("tab-tuning")))));
-    notebook.append_page(&display_page(&shared), Some(&Label::new(Some(&l10n().message("tab-display")))));
-    notebook.append_page(&sound::sound_page(&shared), Some(&Label::new(Some(&l10n().message("tab-sound")))));
+    notebook.append_page(&game_page(engine.clone(), &shared), Some(&Label::new_i18n(l10n(), Labels::TabGame)));
+    notebook.append_page(&ghosts::ghosts_page(engine.clone(), &shared), Some(&Label::new_i18n(l10n(), Labels::TabGhosts)));
+    notebook.append_page(&tuning::tuning_page(engine.clone(), &shared), Some(&Label::new_i18n(l10n(), Labels::TabTuning)));
+    notebook.append_page(&display_page(&shared), Some(&Label::new_i18n(l10n(), Labels::TabDisplay)));
+    notebook.append_page(&sound::sound_page(&shared), Some(&Label::new_i18n(l10n(), Labels::TabSound)));
     content.append(&notebook);
 
     let config = CardConfig {
-        title: Some(l10n().message("card-title")),
+        title: Some(fl!(l10n(), Labels::CardTitle)),
         position: CardAnchor::TopCenter,
         foldable: true,
         folded_content: Some(folded_button().upcast::<Widget>()),
@@ -104,7 +108,7 @@ pub fn build(board: &FloatingBoard, engine: Rc<RefCell<ParcmanEngine>>, shared: 
 /// The folded card's content: the little FAB button that unfolds
 /// the menu.
 fn folded_button() -> Button {
-    let button = Button::with_label(&l10n().message("card-title"));
+    let button = Button::with_label_i18n(l10n(), Labels::CardTitle);
     button.add_css_class("parcman-fab");
     button.set_focus_on_click(false);
     button.connect_clicked(|button| {
@@ -121,7 +125,7 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
     page.set_margin_top(8);
     page.set_margin_bottom(8);
 
-    let new_run = Button::with_label(&l10n().message("new-game"));
+    let new_run = Button::with_label_i18n(l10n(), Labels::NewGame);
     new_run.connect_clicked({
         let engine = engine.clone();
         move |_| {
@@ -130,9 +134,9 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
     });
     page.append(&new_run);
 
-    let input_options = [l10n().message("input-auto"), l10n().message("input-touch"), l10n().message("input-tangibles")];
+    let input_options = InputMode::ALL;
     let input_index = shared.input_mode.get().index();
-    page.append(&toggle_group(&l10n().message("input-mode"), &input_options, input_index, {
+    page.append(&toggle_group(Labels::InputMode, &input_options, input_index, {
         let shared = shared.clone();
         move |index| {
             shared.input_mode.set(InputMode::at(index));
@@ -143,7 +147,7 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
 
     let player_options = ["1", "2", "3", "4", "5"].map(String::from);
     page.append(&toggle_group(
-        &l10n().message("player-count"),
+        Labels::PlayerCount,
         &player_options,
         engine.borrow().config().player_count.clamped().0.saturating_sub(1) as usize,
         {
@@ -159,7 +163,7 @@ fn game_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardShared>) -> Wid
         },
     ));
 
-    page.append(&slider(&l10n().message("speed-pacman"), 0.4..=2.0, engine.borrow().config().pacman_speed_factor.as_f64(), {
+    page.append(&slider(Labels::SpeedPacman, 0.4..=2.0, engine.borrow().config().pacman_speed_factor.as_f64(), {
         let engine = engine.clone();
         let shared = shared.clone();
         move |value| {
@@ -176,7 +180,7 @@ fn display_page(shared: &Rc<CardShared>) -> Widget {
     let page = Box::new(Orientation::Vertical, 8);
     page.set_margin_top(8);
     page.set_margin_bottom(8);
-    page.append(&slider(&l10n().message("backdrop-opacity"), 0.1..=1.0, shared.background_opacity.get().as_f64(), {
+    page.append(&slider(Labels::BackdropOpacity, 0.1..=1.0, shared.background_opacity.get().as_f64(), {
         let shared = shared.clone();
         move |value| {
             shared.background_opacity.set(Alpha::new(value));
@@ -189,9 +193,14 @@ fn display_page(shared: &Rc<CardShared>) -> Widget {
 
 /// A labeled toggle group of named buttons (linked style) -
 /// `on_pick` fires with the activated option's index.
-fn toggle_group(label: &str, options: &[String], initial: usize, on_pick: impl Fn(usize) + 'static) -> Widget {
+fn toggle_group<L: smearor_commons_i18n::HasL10nKey>(
+    label: impl smearor_commons_i18n::HasL10nKey,
+    options: &[L],
+    initial: usize,
+    on_pick: impl Fn(usize) + 'static,
+) -> Widget {
     let row = Box::new(Orientation::Vertical, 2);
-    let caption = Label::new(Some(label));
+    let caption = Label::new_i18n(l10n(), label);
     caption.set_xalign(0.0);
     row.append(&caption);
     let group = Box::new(Orientation::Horizontal, 0);
@@ -199,7 +208,7 @@ fn toggle_group(label: &str, options: &[String], initial: usize, on_pick: impl F
     let on_pick = Rc::new(on_pick);
     let mut first: Option<ToggleButton> = None;
     for (index, name) in options.iter().enumerate() {
-        let button = ToggleButton::with_label(name);
+        let button = ToggleButton::with_label_i18n(l10n(), name);
         if let Some(first) = &first {
             button.set_group(Some(first));
         } else {
@@ -222,9 +231,9 @@ fn toggle_group(label: &str, options: &[String], initial: usize, on_pick: impl F
 }
 
 /// A labeled slider row calling `on_change` with the new value.
-fn slider(label: &str, range: std::ops::RangeInclusive<f64>, initial: f64, on_change: impl Fn(f64) + 'static) -> Widget {
+fn slider(label: impl smearor_commons_i18n::HasL10nKey, range: std::ops::RangeInclusive<f64>, initial: f64, on_change: impl Fn(f64) + 'static) -> Widget {
     let row = Box::new(Orientation::Vertical, 2);
-    let caption = Label::new(Some(label));
+    let caption = Label::new_i18n(l10n(), label);
     caption.set_xalign(0.0);
     row.append(&caption);
     let scale = Scale::with_range(Orientation::Horizontal, *range.start(), *range.end(), 0.05);

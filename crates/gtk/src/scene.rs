@@ -4,6 +4,7 @@
 use crate::GuiOptions;
 use crate::InputMode;
 use crate::i18n::l10n;
+use crate::labels::Labels;
 use crate::menu_card;
 use crate::menu_card::CardShared;
 use crate::menu_card::MenuHandles;
@@ -47,6 +48,7 @@ use smearor_commons_drawing::CachedScene;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::Size;
 use smearor_commons_geometry::Vec2;
+use smearor_commons_i18n::LabelI18nExt;
 use smearor_commons_layer::LayerConfig;
 use smearor_commons_layer::apply_layer_shell;
 use smearor_commons_timing::FrameLimiter;
@@ -564,7 +566,7 @@ impl Scene {
                 scene
                     .handles
                     .status
-                    .set_text(&l10n().message(if connected { "input-tangibles" } else { "daemon-offline" }));
+                    .set_text_i18n(l10n(), if connected { Labels::InputTangibles } else { Labels::DaemonOffline });
             }
         });
         *self.tangibles_handle.borrow_mut() = Some(handle);
@@ -580,7 +582,7 @@ impl Scene {
                 if let Some(handle) = self.tangibles_handle.borrow_mut().take() {
                     handle.abort();
                 }
-                self.handles.status.set_text(&l10n().message("input-touch"));
+                self.handles.status.set_text_i18n(l10n(), Labels::InputTouch);
             }
             InputMode::Auto | InputMode::Tangibles => {
                 if self.tangibles_handle.borrow().is_none() {

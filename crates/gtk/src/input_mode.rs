@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use smearor_commons_i18n::HasL10nKey;
 use std::fmt::Display;
 use std::fmt::Formatter;
 use std::str::FromStr;
@@ -63,6 +64,17 @@ impl Display for InputMode {
             Self::Auto => f.write_str("auto"),
             Self::Touch => f.write_str("touch"),
             Self::Tangibles => f.write_str("tangibles"),
+        }
+    }
+}
+
+impl HasL10nKey for InputMode {
+    /// The i18n key labeling this variant in the input toggle group.
+    fn l10n_key(&self) -> &str {
+        match self {
+            Self::Auto => "input-auto",
+            Self::Touch => "input-touch",
+            Self::Tangibles => "input-tangibles",
         }
     }
 }

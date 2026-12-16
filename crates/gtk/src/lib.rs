@@ -15,6 +15,7 @@ mod fonts;
 mod gui_options;
 mod i18n;
 mod input_mode;
+mod labels;
 mod maze_paint;
 mod menu_card;
 mod metrics;

@@ -24,6 +24,7 @@ smearor-commons-color = { git = "https://github.com/smearor/smearor-commons.git"
 smearor-commons-drawing = { git = "https://github.com/smearor/smearor-commons.git", features = ["cairo", "gtk4"] }
 smearor-commons-font = { git = "https://github.com/smearor/smearor-commons.git", features = ["fontconfig"] }
 smearor-commons-geometry = { git = "https://github.com/smearor/smearor-commons.git" }
+smearor-commons-i18n = { git = "https://github.com/smearor/smearor-commons.git" }
 smearor-commons-layer = { git = "https://github.com/smearor/smearor-commons.git", features = ["gtk4-layer-shell"] }
 smearor-commons-physics = { git = "https://github.com/smearor/smearor-commons.git", features = ["timing"] }
 smearor-commons-input = { git = "https://github.com/smearor/smearor-commons.git", features = ["gtk4"] }
@@ -53,8 +54,6 @@ gio = "0.22"
 # cli
 clap = { version = "4", features = ["derive"] }
 # i18n
-fluent-bundle = "0.16"
-unic-langid = { version = "0.9", features = ["macros"] }
 # audio
 rodio = "0.23.0"
 xmrs = "0.15"
@@ -67,3 +66,7 @@ opt-level = 0
 opt-level = 3
 lto = true
 strip = "symbols"
+
+
+
+

@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use smearor_commons_i18n::HasL10nKey;
 
 /// The portal policy for ghosts - pacman always teleports, his
 /// escape lanes are never affected.
@@ -47,5 +48,16 @@ impl Default for GhostPortals {
     /// The easy default: ghosts keep out of the portals.
     fn default() -> Self {
         Self::Off
+    }
+}
+
+impl HasL10nKey for GhostPortals {
+    /// The i18n key labeling this variant on the ghosts card.
+    fn l10n_key(&self) -> &str {
+        match self {
+            Self::Off => "portal-off",
+            Self::On => "portal-on",
+            Self::Dynamic => "portal-dynamic",
+        }
     }
 }

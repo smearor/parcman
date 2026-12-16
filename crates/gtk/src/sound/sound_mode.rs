@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use serde::Serialize;
+use smearor_commons_i18n::HasL10nKey;
 
 /// Which voice a cue plays - the card's toggle writes this shared
 /// pick, the cue methods read it.
@@ -31,5 +32,16 @@ impl SoundMode {
     /// of bounds.
     pub fn at(index: usize) -> Self {
         Self::ALL.get(index).copied().unwrap_or_default()
+    }
+}
+
+impl HasL10nKey for SoundMode {
+    /// The i18n key labeling this variant in the sound mode group.
+    fn l10n_key(&self) -> &str {
+        match self {
+            Self::Samples => "sound-samples",
+            Self::Synthesizer => "sound-synth",
+            Self::Chiptune => "sound-chiptune",
+        }
     }
 }

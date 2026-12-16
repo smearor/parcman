@@ -1,7 +1,7 @@
 //! The fine-tuning tab: looks and boarding assists - the troll
 //! hair, the dead reset and the board-directed touch powers.
 
-use crate::i18n::l10n;
+use crate::labels::Labels;
 use crate::menu_card::CardShared;
 use crate::menu_card::PowerSetter;
 use crate::menu_card::power_setter;
@@ -25,9 +25,9 @@ pub(crate) fn tuning_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardSh
     page.set_margin_top(8);
     page.set_margin_bottom(8);
 
-    let hair_options = [l10n().message("portal-off"), l10n().message("portal-on")];
+    let hair_options = [Labels::PortalOff, Labels::PortalOn];
     let hair_index = engine.borrow().config().troll_hair.index();
-    page.append(&super::toggle_group(&l10n().message("ghost-hair"), &hair_options, hair_index, {
+    page.append(&super::toggle_group(Labels::GhostHair, &hair_options, hair_index, {
         let engine = engine.clone();
         let shared = shared.clone();
         move |index| {
@@ -37,9 +37,9 @@ pub(crate) fn tuning_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardSh
         }
     }));
 
-    let reset_options = [l10n().message("reset-house"), l10n().message("reset-field")];
+    let reset_options = DeadReset::ALL;
     let reset_index = engine.borrow().config().dead_reset.index();
-    page.append(&super::toggle_group(&l10n().message("dead-reset"), &reset_options, reset_index, {
+    page.append(&super::toggle_group(Labels::DeadReset, &reset_options, reset_index, {
         let engine = engine.clone();
         let shared = shared.clone();
         move |index| {
@@ -51,12 +51,12 @@ pub(crate) fn tuning_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardSh
 
     // The board-directed touch powers - beginner assists and
     // mischief, all off by default.
-    let power_options = [l10n().message("portal-off"), l10n().message("portal-on")];
-    let powers: [(&str, PowerSetter); 4] = [
-        ("power-route", power_setter(|config, index| config.route_drawing = RouteDrawing::at(index))),
-        ("power-portal", power_setter(|config, index| config.touch_portal = TouchPortal::at(index))),
-        ("power-spin", power_setter(|config, index| config.board_rotate = BoardRotate::at(index))),
-        ("power-slowmo", power_setter(|config, index| config.slow_motion = SlowMotion::at(index))),
+    let power_options = [Labels::PortalOff, Labels::PortalOn];
+    let powers: [(Labels, PowerSetter); 4] = [
+        (Labels::PowerRoute, power_setter(|config, index| config.route_drawing = RouteDrawing::at(index))),
+        (Labels::PowerPortal, power_setter(|config, index| config.touch_portal = TouchPortal::at(index))),
+        (Labels::PowerSpin, power_setter(|config, index| config.board_rotate = BoardRotate::at(index))),
+        (Labels::PowerSlowmo, power_setter(|config, index| config.slow_motion = SlowMotion::at(index))),
     ];
     let power_indices = [
         engine.borrow().config().route_drawing.index(),
@@ -65,7 +65,7 @@ pub(crate) fn tuning_page(engine: Rc<RefCell<ParcmanEngine>>, shared: &Rc<CardSh
         engine.borrow().config().slow_motion.index(),
     ];
     for ((key, set), initial) in powers.into_iter().zip(power_indices) {
-        page.append(&super::toggle_group(&l10n().message(key), &power_options, initial, {
+        page.append(&super::toggle_group(key, &power_options, initial, {
             let engine = engine.clone();
             let shared = shared.clone();
             move |index| {

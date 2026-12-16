@@ -1,10 +1,11 @@
 //! [`MenuHandles`] - the live handles the scene needs.
 
 use crate::i18n::l10n;
+use crate::labels::Labels;
 use floating_board::Card;
-use fluent_bundle::FluentArgs;
 use gtk4::Label;
 use parcman_engine::ParcmanEngine;
+use smearor_commons_i18n::fl;
 
 /// The live handles the scene needs - score refresh, status text
 /// and folding control.
@@ -25,10 +26,8 @@ impl MenuHandles {
 
     /// Refreshes the score label from the engine.
     pub fn refresh_score(&self, engine: &ParcmanEngine) {
-        let mut args = FluentArgs::new();
-        args.set("score", engine.score().value());
         self.score
-            .set_markup(&format!("<big><b>{}</b></big>", l10n().message_with("score-label", Some(&args))));
+            .set_markup(&format!("<big><b>{}</b></big>", fl!(l10n(), Labels::ScoreLabel, score = engine.score().value())));
     }
 
     /// Folds the card down to its FAB - called when a run starts.

@@ -14,5 +14,6 @@ rand.workspace = true
 rand_pcg.workspace = true
 serde.workspace = true
 smearor-commons-geometry.workspace = true
+smearor-commons-i18n.workspace = true
 smearor-commons-physics.workspace = true
 thiserror.workspace = true
