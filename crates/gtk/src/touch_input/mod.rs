@@ -7,7 +7,6 @@
 //! ends; any two free contacts held together dilate time. A long
 //! press that never moved drops the level's lure.
 
-mod contact;
 mod touch;
 mod touch_tracker;
 

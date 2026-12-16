@@ -1,14 +1,15 @@
 //! [`TouchTracker`] - the board's live contact bookkeeping.
 
-use super::contact::Contact;
 use super::touch::Touch;
 use gtk4::gdk::Event;
-use gtk4::gdk::EventType;
 use parcman_engine::ParcmanEngine;
 use smearor_commons_geometry::Pixels;
 use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
-use std::collections::HashMap;
+use smearor_commons_input::Contact;
+use smearor_commons_input::TouchClaims;
+use smearor_commons_input::TouchEvent;
+use smearor_commons_input::TouchPhase;
 use std::collections::VecDeque;
 use std::time::Duration;
 use std::time::Instant;
@@ -41,7 +42,7 @@ const STEER_SWIPE: Duration = Duration::from_millis(250);
 #[derive(Debug)]
 pub struct TouchTracker {
     /// Every live contact's gesture.
-    touches: HashMap<Contact, Touch>,
+    claims: TouchClaims<Touch>,
     /// The contact currently drawing the route - the first free
     /// finger leads.
     lead: Option<Contact>,
@@ -56,7 +57,7 @@ pub struct TouchTracker {
 impl Default for TouchTracker {
     fn default() -> Self {
         Self {
-            touches: HashMap::new(),
+            claims: TouchClaims::new(),
             lead: None,
             portal_pair: None,
             spin_pair: None,
@@ -70,15 +71,11 @@ impl TouchTracker {
     /// widget coordinates - the board's pixel layout is surface
     /// space already.
     pub fn handle(&mut self, event: &Event, engine: &mut ParcmanEngine) {
-        let point = || event.position().map(|(x, y)| Vec2::<Pixels>::new(x, y));
-        match event.event_type() {
-            EventType::TouchBegin => self.begin(Contact::Seq(event.event_sequence()), point(), engine),
-            EventType::TouchUpdate => self.update(Contact::Seq(event.event_sequence()), point(), engine),
-            EventType::TouchEnd | EventType::TouchCancel => self.end(Contact::Seq(event.event_sequence()), engine),
-            EventType::ButtonPress => self.begin(Contact::Mouse, point(), engine),
-            EventType::MotionNotify => self.update(Contact::Mouse, point(), engine),
-            EventType::ButtonRelease => self.end(Contact::Mouse, engine),
-            _ => {}
+        let Some(touch) = TouchEvent::from_gdk(event) else { return };
+        match touch.phase {
+            TouchPhase::Begin => self.begin(touch.contact, touch.position, engine),
+            TouchPhase::Update => self.update(touch.contact, touch.position, engine),
+            TouchPhase::End => self.end(touch.contact, engine),
         }
     }
 
@@ -92,7 +89,7 @@ impl TouchTracker {
         // The versus seats claim their rim pads first - a pad
         // contact steers its ghost, never a route.
         if let Some(kind) = engine.pad_at(point) {
-            self.touches.insert(contact, Touch::Pad { kind });
+            self.claims.claim(contact, Touch::Pad { kind });
             engine.pad_drag(kind, point);
             self.sync_slowmo(engine);
             return;
@@ -102,7 +99,7 @@ impl TouchTracker {
             .flatten();
         match ghost {
             Some(kind) => {
-                self.touches.insert(
+                self.claims.claim(
                     contact,
                     Touch::Grab {
                         kind,
@@ -112,7 +109,7 @@ impl TouchTracker {
                 engine.hold_ghost(kind, true);
             }
             None => {
-                self.touches.insert(
+                self.claims.claim(
                     contact.clone(),
                     Touch::Route {
                         pos: point,
@@ -151,7 +148,7 @@ impl TouchTracker {
     /// the flick, portal ends reposition.
     fn update(&mut self, contact: Contact, point: Option<Vec2<Pixels>>, engine: &mut ParcmanEngine) {
         let Some(point) = point else { return };
-        match self.touches.get_mut(&contact) {
+        match self.claims.get_mut(&contact) {
             Some(Touch::Route { pos, .. }) => {
                 *pos = point;
                 if self.paired(&contact) {
@@ -180,7 +177,7 @@ impl TouchTracker {
     /// quick taps abort the route, pairs dissolve.
     fn end(&mut self, contact: Contact, engine: &mut ParcmanEngine) {
         let was_paired = self.paired(&contact) || self.spinning(&contact);
-        match self.touches.remove(&contact) {
+        match self.claims.release(&contact) {
             Some(Touch::Route { pos, start, down }) if !was_paired => {
                 let deadzone = engine.arena().corridor().as_f64() * 0.45;
                 let dwell = down.elapsed();
@@ -213,7 +210,7 @@ impl TouchTracker {
             None => {}
         }
         if self.lead.as_ref() == Some(&contact) {
-            self.lead = self.touches.keys().next().cloned();
+            self.lead = self.claims.contacts().next().cloned();
         }
         if self.paired(&contact) {
             self.portal_pair = None;
@@ -237,7 +234,7 @@ impl TouchTracker {
 
     /// Every contact currently drawing a route.
     fn route_contacts(&self) -> impl Iterator<Item = Contact> + '_ {
-        self.touches
+        self.claims
             .iter()
             .filter(|(_, touch)| matches!(touch, Touch::Route { .. }))
             .map(|(contact, _)| contact.clone())
@@ -245,7 +242,7 @@ impl TouchTracker {
 
     /// One contact's current position - route contacts only.
     fn position(&self, contact: &Contact) -> Option<Vec2<Pixels>> {
-        match self.touches.get(contact) {
+        match self.claims.get(contact) {
             Some(Touch::Route { pos, .. }) => Some(*pos),
             _ => None,
         }

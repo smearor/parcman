@@ -30,6 +30,7 @@ smearor-commons-color.workspace = true
 smearor-commons-drawing.workspace = true
 smearor-commons-geometry.workspace = true
 smearor-commons-layer.workspace = true
+smearor-commons-input.workspace = true
 smearor-commons-timing.workspace = true
 smearor-commons-xdg.workspace = true
 thiserror.workspace = true
