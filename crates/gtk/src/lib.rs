@@ -17,6 +17,7 @@ mod i18n;
 mod input_mode;
 mod maze_paint;
 mod menu_card;
+mod metrics;
 mod music;
 mod nodes;
 mod palette;

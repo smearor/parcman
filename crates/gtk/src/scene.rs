@@ -7,6 +7,7 @@ use crate::i18n::l10n;
 use crate::menu_card;
 use crate::menu_card::CardShared;
 use crate::menu_card::MenuHandles;
+use crate::metrics::PipelineStats;
 use crate::music::MusicTrack;
 use crate::nodes::Stashed;
 use crate::raster;
@@ -78,6 +79,9 @@ pub struct Scene {
     pub engine: Rc<RefCell<ParcmanEngine>>,
     /// The raster thread's job queue - one repaint in flight.
     render_tx: SyncSender<raster::StaticJob>,
+    /// The rolling pipeline measurements - stages report on the
+    /// `parcman::pipeline` tracing target.
+    metrics: RefCell<PipelineStats>,
     /// Forces a repaint while the world is quiet - opacity and
     /// slider changes, run restarts.
     needs_frame: Rc<Cell<bool>>,
@@ -275,6 +279,7 @@ impl Scene {
             scene_widget,
             engine,
             render_tx,
+            metrics: RefCell::new(PipelineStats::new()),
             needs_frame,
             background_opacity,
             touches: Rc::new(RefCell::new(TouchTracker::default())),
@@ -318,11 +323,15 @@ impl Scene {
     /// The frame sink: a `spawn_local` consumer takes finished
     /// static rasters off the channel the moment the worker pushes
     /// them and uploads them onto the scene.
-    fn install_frame_sink(self: &Rc<Self>, frame_rx: async_channel::Receiver<gtk4::cairo::ImageSurfaceDataOwned>) {
+    fn install_frame_sink(self: &Rc<Self>, frame_rx: async_channel::Receiver<raster::StaticFrame>) {
         let scene = self.clone();
         glib::MainContext::default().spawn_local(async move {
-            while let Ok(data) = frame_rx.recv().await {
-                let surface = data.into_inner();
+            while let Ok(frame) = frame_rx.recv().await {
+                scene
+                    .metrics
+                    .borrow_mut()
+                    .record_frame(frame.queue, frame.raster, frame.submitted_at, frame.finished_at);
+                let surface = frame.data.into_inner();
                 let (width, height, stride) = (surface.width(), surface.height(), surface.stride());
                 if let Ok(data) = surface.take_data() {
                     let entry = SpareEntry::new(data, Size::new(width, height));
@@ -352,7 +361,7 @@ impl Scene {
                 return ControlFlow::Continue;
             }
             scene.sync_window_transparent();
-            let (events, phase, generation) = {
+            let (events, phase, generation, step_took) = {
                 let mut engine = scene.engine.borrow_mut();
                 if size != scene.surface_size.get() {
                     scene.surface_size.set(size);
@@ -362,10 +371,12 @@ impl Scene {
                 // The sim always steps - title and game over just
                 // idle their actors, but the banner carousel and
                 // its orbit around the stage animate off the clock.
+                let step_start = Instant::now();
                 let events = engine.step(dt);
-                (events, engine.phase(), engine.generation())
+                (events, engine.phase(), engine.generation(), step_start.elapsed())
             };
             scene.last_step.set(now);
+            scene.metrics.borrow_mut().record_step(step_took);
             // A card pick rewires the inputs - the daemon bridge
             // spawns or aborts to match.
             let input_mode = scene.input_mode.get();
@@ -450,7 +461,12 @@ impl Scene {
         };
         if self.last_static_key.borrow().as_ref() != Some(&key) {
             *self.last_static_key.borrow_mut() = Some(key);
-            let job = raster::StaticJob { key, maze, arena };
+            let job = raster::StaticJob {
+                key,
+                maze,
+                arena,
+                submitted_at: Instant::now(),
+            };
             // A busy worker drops this repaint - the next key change
             // or the next frame submits again.
             if self.render_tx.try_send(job).is_err() {
@@ -468,7 +484,21 @@ impl Scene {
             if scene.input_mode.get() == InputMode::Tangibles {
                 return Propagation::Proceed;
             }
+            let handler_start = Instant::now();
+            // GDK stamps events on CLOCK_MONOTONIC like glib's
+            // monotonic clock - the difference is the queue wait the
+            // event sat through before we saw it. Synthesized events
+            // carry a zero timestamp; the `u32` millisecond stamp
+            // wraps after ~49.7 days, so subtract wrapping too.
+            let event_age = (event.time() != 0)
+                .then(|| {
+                    let now_ms = glib::monotonic_time().max(0) as u64 / 1000;
+                    let age = now_ms.wrapping_sub(u64::from(event.time())) & 0xFFFF_FFFF;
+                    (age < 60_000).then(|| Duration::from_millis(age))
+                })
+                .flatten();
             scene.touches.borrow_mut().handle(event, &mut scene.engine.borrow_mut());
+            scene.metrics.borrow_mut().record_input(event_age, handler_start.elapsed());
             // A press or a new lead changes the picture even while
             // the world sleeps.
             scene.needs_frame.set(true);
