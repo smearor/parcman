@@ -14,6 +14,5 @@ const FONTS: &[(&str, &[u8])] = &[
 /// them with fontconfig - `Metropolis` then resolves for cairo's
 /// toy text API and for Pango widgets.
 pub fn install() {
-    let dir = gtk4::glib::user_cache_dir().join("parcman").join("fonts");
-    smearor_commons_font::install(&dir, FONTS);
+    smearor_commons_font::install_app("parcman", FONTS);
 }
