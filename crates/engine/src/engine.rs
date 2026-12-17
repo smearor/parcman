@@ -537,9 +537,11 @@ impl ParcmanEngine {
         self.generation += 1;
         let mut events = Vec::new();
         match self.clock.phase {
-            GamePhase::Title | GamePhase::GameOver => {
-                // The idle clock: five quiet seconds hand the stage
-                // to the intermission demo.
+            // Title holds until a press starts the run; game over's
+            // idle clock hands the stage to the intermission demo
+            // after five quiet seconds.
+            GamePhase::Title => {}
+            GamePhase::GameOver => {
                 self.demo.idle += dt;
                 if self.demo.idle >= INTERMISSION_DELAY {
                     self.start_intermission();
@@ -1568,9 +1570,21 @@ mod tests {
     }
 
     #[test]
-    fn idle_title_runs_the_intermission_demo() {
+    fn title_holds_until_a_press() {
         let mut engine = engine();
-        // Five idle seconds hand the stage to the demo.
+        // The title screen waits for the player - no idle clock.
+        play(&mut engine, 10.0);
+        assert_eq!(engine.phase(), GamePhase::Title);
+        engine.press();
+        assert_eq!(engine.phase(), GamePhase::Ready);
+    }
+
+    #[test]
+    fn idle_game_over_runs_the_intermission_demo() {
+        let mut engine = engine();
+        // Five idle seconds after game over hand the stage to the
+        // demo.
+        engine.clock.phase = GamePhase::GameOver;
         play(&mut engine, 6.0);
         assert_eq!(engine.phase(), GamePhase::Intermission);
         // The sweep clears every dot - then pacman hunts pills:

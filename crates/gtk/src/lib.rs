@@ -46,6 +46,7 @@ const FONTS: smearor_commons_font::EmbeddedFonts = smearor_commons_font::Embedde
     metropolis::METROPOLIS_REGULAR,
     metropolis::METROPOLIS_MEDIUM,
     metropolis::METROPOLIS_BOLD,
+    bungee::BUNGEE_OUTLINE,
     sniglet::SNIGLET_REGULAR,
 ]);
 

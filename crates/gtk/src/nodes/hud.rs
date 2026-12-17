@@ -15,6 +15,7 @@ use crate::nodes::paths::annulus_path;
 use crate::nodes::paths::house_band;
 use crate::nodes::paths::sector_path;
 use crate::nodes::text::append_curved_text;
+use crate::nodes::text::append_curved_text_in;
 use crate::nodes::text::append_label;
 use crate::nodes::text::select_font;
 use crate::nodes::text::text_advance;
@@ -257,7 +258,8 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
                 item.color_at(),
             );
         }
-        GamePhase::Title | GamePhase::Intermission => {
+        GamePhase::Title => append_title_screen(target, stashed),
+        GamePhase::Intermission => {
             let [score, record] = scoreboard(stashed);
             let items = [
                 CarouselItem {
@@ -306,6 +308,73 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
         }
         _ => {}
     }
+}
+
+/// The title screen - a translucent board-sized disc dimming the
+/// playfield beneath it, the wordmark orbiting its rim much larger
+/// than the carousel ever gets, and a second ring inside the
+/// wordmark cycling the start hint and the scoreboard in Bungee
+/// Outline: the contour face reads like the maze's own floorplan.
+fn append_title_screen(target: &mut CairoTarget, stashed: &Stashed) {
+    let arena = &stashed.arena;
+    let center = arena.center();
+    let board = arena.radius().as_f64();
+    let anim = stashed.snapshot.anim.as_secs_f64();
+    let at = anim * RING_SPIN;
+    let ctx = target.context();
+    ctx.save().ok();
+    ctx.arc(center.x, center.y, board * 0.985, 0.0, TAU);
+    Board::BACKDROP.apply_alpha(ctx, Alpha::new(0.82));
+    ctx.fill().ok();
+    ctx.restore().ok();
+    // The wordmark: p-ARC-man, ARC in brand blue on the hull.
+    let title = fl!(l10n(), Labels::BannerTitle);
+    let arc_at = title.find("ARC").unwrap_or(usize::MAX);
+    let hull = smearor_color(AccentColor::SelectiveYellow);
+    let arc = smearor_color(AccentColor::CelestialBlue);
+    append_curved_text_in(
+        target,
+        &title,
+        TextRing {
+            center,
+            radius: board * 0.8,
+            at,
+        },
+        Distance::new(board * 0.14),
+        1.0,
+        "Sniglet",
+        |i| if (arc_at..arc_at + 3).contains(&i) { arc } else { hull },
+    );
+    // The inner ring in the labyrinth face - the carousel items
+    // keep their scoreboard inks but size as board fractions here,
+    // not corridor ones.
+    let [score, record] = scoreboard(stashed);
+    let items = [
+        CarouselItem {
+            text: fl!(l10n(), Labels::HintStart),
+            size: 0.09,
+            color: smearor_color(AccentColor::Malachite),
+            accent: smearor_color(AccentColor::Malachite),
+        },
+        CarouselItem { size: 0.075, ..score },
+        CarouselItem { size: 0.075, ..record },
+    ];
+    let item = &items[(anim / ITEM_SECONDS) as usize % items.len()];
+    // The hint breathes at the ready banner's rate, +/- 10%.
+    let pulse = 1.0 + 0.10 * (anim * 6.0).sin();
+    append_curved_text_in(
+        target,
+        &item.text.to_uppercase(),
+        TextRing {
+            center,
+            radius: board * 0.55,
+            at,
+        },
+        Distance::new(board * item.size * pulse),
+        1.0,
+        "Bungee Outline",
+        item.color_at(),
+    );
 }
 
 /// The intermission's trailing scoreboard - the demo pacman drags

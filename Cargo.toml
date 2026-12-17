@@ -32,6 +32,7 @@ smearor-commons-physics = { git = "https://github.com/smearor/smearor-commons.gi
 smearor-commons-input = { git = "https://github.com/smearor/smearor-commons.git", features = ["gtk4"] }
 smearor-commons-timing = { git = "https://github.com/smearor/smearor-commons.git" }
 smearor-commons-xdg = { git = "https://github.com/smearor/smearor-commons.git", features = ["serde_json"] }
+bungee = { git = "https://github.com/smearor/bungee-rs", features = ["outline"] }
 metropolis = { git = "https://github.com/smearor/metropolis-rs", features = ["core"] }
 sniglet = { git = "https://github.com/smearor/sniglet-rs", features = ["regular"] }
 tangible-objects-client = { git = "https://github.com/smearor/tangible-objects-rs.git" }

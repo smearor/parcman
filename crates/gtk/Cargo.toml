@@ -24,6 +24,7 @@ parcman-tangibles.workspace = true
 rodio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+bungee.workspace = true
 metropolis.workspace = true
 sniglet.workspace = true
 smearor-commons-audio.workspace = true

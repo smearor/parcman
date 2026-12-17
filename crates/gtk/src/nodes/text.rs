@@ -17,11 +17,17 @@ use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::f64::consts::FRAC_PI_2;
 
+/// The toy font `family` at `size` and `weight` on `ctx` - every
+/// text painter and the advance measuring share this selection.
+fn select_family(ctx: &Context, size: Distance<Pixels>, family: &str, weight: FontWeight) {
+    ctx.select_font_face(family, FontSlant::Normal, weight);
+    ctx.set_font_size(size.as_f64());
+}
+
 /// The Sniglet toy font at `size` on `ctx` - every text painter
 /// and the advance measuring share this selection.
 pub(crate) fn select_font(ctx: &Context, size: Distance<Pixels>) {
-    ctx.select_font_face("Sniglet", FontSlant::Normal, FontWeight::Bold);
-    ctx.set_font_size(size.as_f64());
+    select_family(ctx, size, "Sniglet", FontWeight::Bold);
 }
 
 /// `text`'s glyph outlines centered on the current point - the
@@ -52,6 +58,33 @@ pub(crate) fn append_curved_text(
     alpha: f64,
     color_at: impl Fn(usize) -> Color<f64>,
 ) {
+    curved_text(target, text, ring, size, alpha, ("Sniglet", FontWeight::Bold), color_at);
+}
+
+/// `append_curved_text` in `family` (regular weight) instead of
+/// Sniglet - the title screen's hint ring rides on Bungee Outline.
+pub(crate) fn append_curved_text_in(
+    target: &mut CairoTarget,
+    text: &str,
+    ring: TextRing,
+    size: Distance<Pixels>,
+    alpha: f64,
+    family: &str,
+    color_at: impl Fn(usize) -> Color<f64>,
+) {
+    curved_text(target, text, ring, size, alpha, (family, FontWeight::Normal), color_at);
+}
+
+/// The shared body of the curved-text painters.
+fn curved_text(
+    target: &mut CairoTarget,
+    text: &str,
+    ring: TextRing,
+    size: Distance<Pixels>,
+    alpha: f64,
+    face: (&str, FontWeight),
+    color_at: impl Fn(usize) -> Color<f64>,
+) {
     let TextRing { center, radius, at } = ring;
     let spacing = size.as_f64() * 0.08;
     let chars: Vec<String> = text.chars().map(|ch| ch.to_string()).collect();
@@ -59,7 +92,7 @@ pub(crate) fn append_curved_text(
         return;
     }
     let ctx = target.context();
-    select_font(ctx, size);
+    select_family(ctx, size, face.0, face.1);
     ctx.set_line_join(LineJoin::Round);
     ctx.set_line_width(size.as_f64() * 0.09);
     let advances: Vec<f64> = chars.iter().map(|ch| text_advance(ctx, ch)).collect();
