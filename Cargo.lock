@@ -2532,6 +2532,7 @@ dependencies = [
  "smearor-commons-noise",
  "smearor-commons-timing",
  "smearor-commons-xdg",
+ "sniglet",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -3518,6 +3519,14 @@ dependencies = [
  "smearor-commons-geometry",
  "smearor-commons-layer",
  "tracing",
+]
+
+[[package]]
+name = "sniglet"
+version = "0.1.0"
+source = "git+https://github.com/smearor/sniglet-rs#3593227c61dec53b6b7f03403487b57c9e2eb2c7"
+dependencies = [
+ "smearor-commons-font",
 ]
 
 [[package]]

@@ -40,6 +40,15 @@ use miette::IntoDiagnostic;
 /// second instance can run side by side.
 const DEFAULT_APP_ID: &str = "io.smearor.parcman";
 
+/// The app's font palette - Metropolis (regular/medium/bold) for
+/// card widgets, Sniglet for board text.
+const FONTS: smearor_commons_font::EmbeddedFonts = smearor_commons_font::EmbeddedFonts::new(&[
+    metropolis::METROPOLIS_REGULAR,
+    metropolis::METROPOLIS_MEDIUM,
+    metropolis::METROPOLIS_BOLD,
+    sniglet::SNIGLET_REGULAR,
+]);
+
 /// Runs the GTK application: builds the [`scene::Scene`] on
 /// `activate` and enters the main loop until the window closes.
 /// GTK init failure is returned, not exited - a session without a

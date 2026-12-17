@@ -17,10 +17,10 @@ use smearor_commons_geometry::RotationRad;
 use smearor_commons_geometry::Vec2;
 use std::f64::consts::FRAC_PI_2;
 
-/// The Metropolis toy font at `size` on `ctx` - every text painter
+/// The Sniglet toy font at `size` on `ctx` - every text painter
 /// and the advance measuring share this selection.
 pub(crate) fn select_font(ctx: &Context, size: Distance<Pixels>) {
-    ctx.select_font_face("Metropolis", FontSlant::Normal, FontWeight::Bold);
+    ctx.select_font_face("Sniglet", FontSlant::Normal, FontWeight::Bold);
     ctx.set_font_size(size.as_f64());
 }
 

@@ -163,8 +163,9 @@ impl Scene {
             window.set_default_size(options.window_size.x, options.window_size.y);
         }
 
-        // Metropolis everywhere - board text and card widgets.
-        metropolis::METROPOLIS.install_app("parcman");
+        // The font palette - Sniglet for board text, Metropolis
+        // for card widgets.
+        crate::FONTS.install_app("parcman");
 
         // The window needs a transparent background while the
         // backdrop alpha is below 1 - an opaque theme background

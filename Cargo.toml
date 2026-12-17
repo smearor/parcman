@@ -33,6 +33,7 @@ smearor-commons-input = { git = "https://github.com/smearor/smearor-commons.git"
 smearor-commons-timing = { git = "https://github.com/smearor/smearor-commons.git" }
 smearor-commons-xdg = { git = "https://github.com/smearor/smearor-commons.git", features = ["serde_json"] }
 metropolis = { git = "https://github.com/smearor/metropolis-rs", features = ["core"] }
+sniglet = { git = "https://github.com/smearor/sniglet-rs", features = ["regular"] }
 tangible-objects-client = { git = "https://github.com/smearor/tangible-objects-rs.git" }
 tangible-objects-model = { git = "https://github.com/smearor/tangible-objects-rs.git" }
 # core
