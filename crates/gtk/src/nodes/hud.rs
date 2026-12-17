@@ -42,7 +42,7 @@ fn text_radius(arena: &Arena) -> f64 {
 }
 
 /// The in-game HUD - the same one-at-a-time carousel the banners
-/// ride: score, record+level and the lives each take the ring in
+/// ride: score, record, level and the lives each take the ring in
 /// turn, orbiting the house center so every table side gets its
 /// upright stretch. The lives are not text but a fan of pacman
 /// chips, mouths toward the board's midpoint.
@@ -53,26 +53,38 @@ pub(crate) fn append_hud(target: &mut CairoTarget, stashed: &Stashed) {
     let anim = stashed.snapshot.anim.as_secs_f64();
     let radius = text_radius(arena);
     let at = anim * RING_SPIN;
-    let ink = |_| Board::INK;
-    match (anim / ITEM_SECONDS) as usize % 3 {
+    match (anim / ITEM_SECONDS) as usize % 4 {
         0 => {
+            let text = fl!(l10n(), Labels::ScoreLabel, score = stashed.snapshot.score.value());
             append_curved_text(
                 target,
-                &fl!(l10n(), Labels::ScoreLabel, score = stashed.snapshot.score.value()),
+                &text,
                 TextRing { center, radius, at },
                 Distance::new((corridor * 0.3).clamp(12.0, 48.0)),
                 0.95,
-                ink,
+                two_tone(&text, smearor_color(AccentColor::CelestialBlue), smearor_color(AccentColor::SelectiveYellow)),
             );
         }
         1 => {
+            let text = fl!(l10n(), Labels::RecordLabel, score = stashed.snapshot.high.value());
             append_curved_text(
                 target,
-                &fl!(l10n(), Labels::HighLevelLabel, score = stashed.snapshot.high.value(), level = stashed.snapshot.level.0),
+                &text,
                 TextRing { center, radius, at },
-                Distance::new((corridor * 0.22).clamp(10.0, 36.0)),
-                0.7,
-                ink,
+                Distance::new((corridor * 0.28).clamp(12.0, 44.0)),
+                0.8,
+                two_tone(&text, smearor_color(AccentColor::SelectiveYellow), smearor_color(AccentColor::CelestialBlue)),
+            );
+        }
+        2 => {
+            let text = fl!(l10n(), Labels::LevelLabel, level = stashed.snapshot.level.0);
+            append_curved_text(
+                target,
+                &text,
+                TextRing { center, radius, at },
+                Distance::new((corridor * 0.28).clamp(12.0, 44.0)),
+                0.8,
+                two_tone(&text, Board::INK, smearor_color(AccentColor::Malachite)),
             );
         }
         _ => {
@@ -131,14 +143,32 @@ const RING_SPIN: f64 = 0.5;
 const ITEM_SECONDS: f64 = 2.2;
 
 /// One carousel message: the text, its size in corridor fractions
-/// and its ink.
+/// and its two-tone ink - the label reads in `color`, digits pick
+/// up `accent`.
 struct CarouselItem {
     /// The message text.
     text: String,
     /// The font size as a corridor fraction.
     size: f64,
-    /// The ink color - the wordmark paints per letter instead.
+    /// The label ink - the wordmark paints per letter instead.
     color: Color<f64>,
+    /// The digit ink - scoreboard values stand out from the label.
+    accent: Color<f64>,
+}
+
+impl CarouselItem {
+    /// `color_at` for `append_curved_text` - digits in `accent`,
+    /// the rest in `color`.
+    fn color_at(&self) -> impl Fn(usize) -> Color<f64> {
+        two_tone(&self.text, self.color, self.accent)
+    }
+}
+
+/// `color_at` picking `accent` for digits, `color` elsewhere - the
+/// scoreboard reads two-tone.
+fn two_tone(text: &str, color: Color<f64>, accent: Color<f64>) -> impl Fn(usize) -> Color<f64> {
+    let digit: Vec<bool> = text.chars().map(|ch| ch.is_ascii_digit()).collect();
+    move |index| if digit.get(index).copied().unwrap_or_default() { accent } else { color }
 }
 
 /// The score/record pair the carousels rotate through after the
@@ -150,12 +180,14 @@ fn scoreboard(stashed: &Stashed) -> [CarouselItem; 2] {
         CarouselItem {
             text: score,
             size: 0.28,
-            color: Board::INK,
+            color: smearor_color(AccentColor::CelestialBlue),
+            accent: smearor_color(AccentColor::SelectiveYellow),
         },
         CarouselItem {
             text: record,
             size: 0.28,
             color: smearor_color(AccentColor::SelectiveYellow),
+            accent: smearor_color(AccentColor::CelestialBlue),
         },
     ]
 }
@@ -173,7 +205,6 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
     // The orbit angle every text shares - the ring never stops
     // turning, whatever takes the stage.
     let at = anim * RING_SPIN;
-    let ink = |_| Board::INK;
     match stashed.snapshot.phase {
         GamePhase::Ready => {
             let pulse = 0.85 + 0.15 * (anim * 6.0).sin().abs();
@@ -205,11 +236,13 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
                     text: fl!(l10n(), Labels::BannerGameOver),
                     size: 0.34,
                     color: smearor_color(AccentColor::MexicanPink),
+                    accent: smearor_color(AccentColor::MexicanPink),
                 },
                 CarouselItem {
                     text: fl!(l10n(), Labels::HintStart),
-                    size: 0.28,
-                    color: Board::INK,
+                    size: 0.2,
+                    color: smearor_color(AccentColor::Malachite),
+                    accent: smearor_color(AccentColor::Malachite),
                 },
                 score,
                 record,
@@ -221,23 +254,37 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
                 TextRing { center, radius, at },
                 Distance::new((corridor * item.size).clamp(13.0, 60.0)),
                 1.0,
-                |_| item.color,
+                item.color_at(),
             );
         }
         GamePhase::Title | GamePhase::Intermission => {
-            let title = fl!(l10n(), Labels::BannerTitle);
             let [score, record] = scoreboard(stashed);
-            let items = [title, fl!(l10n(), Labels::HintStart), score.text, record.text];
+            let items = [
+                CarouselItem {
+                    text: fl!(l10n(), Labels::BannerTitle),
+                    size: 0.28,
+                    color: Board::INK,
+                    accent: Board::INK,
+                },
+                CarouselItem {
+                    text: fl!(l10n(), Labels::HintStart),
+                    size: 0.2,
+                    color: smearor_color(AccentColor::Malachite),
+                    accent: smearor_color(AccentColor::Malachite),
+                },
+                score,
+                record,
+            ];
             let index = (anim / ITEM_SECONDS) as usize % items.len();
             if index == 0 {
                 // The wordmark: p-ARC-man, ARC in brand blue on the
                 // pacman-yellow hull.
-                let arc_at = items[0].find("ARC").unwrap_or(usize::MAX);
+                let arc_at = items[0].text.find("ARC").unwrap_or(usize::MAX);
                 let hull = smearor_color(AccentColor::SelectiveYellow);
                 let arc = smearor_color(AccentColor::CelestialBlue);
                 append_curved_text(
                     target,
-                    &items[0],
+                    &items[0].text,
                     TextRing { center, radius, at },
                     Distance::new((corridor * 0.4).clamp(18.0, 72.0)),
                     1.0,
@@ -247,7 +294,14 @@ pub(crate) fn append_banner(target: &mut CairoTarget, stashed: &Stashed) {
                 );
             } else {
                 let item = &items[index];
-                append_curved_text(target, item, TextRing { center, radius, at }, Distance::new((corridor * 0.28).clamp(12.0, 44.0)), 1.0, ink);
+                append_curved_text(
+                    target,
+                    &item.text,
+                    TextRing { center, radius, at },
+                    Distance::new((corridor * item.size).clamp(12.0, 44.0)),
+                    1.0,
+                    item.color_at(),
+                );
             }
         }
         _ => {}

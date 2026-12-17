@@ -1,7 +1,7 @@
 card-title = parcman
 score-label = SCORE { $score }
 record-label = BEST { $score }
-high-level-label = BEST { $score } - LEVEL { $level }
+level-label = LEVEL { $level }
 input-mode = Input
 input-auto = auto
 input-touch = touch
