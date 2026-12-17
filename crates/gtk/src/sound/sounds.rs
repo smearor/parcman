@@ -1,29 +1,22 @@
 //! [`Sounds`] - the board's effect cues and the running music
 //! player on one shared mixer stream.
 
-use crate::music::ModSource;
 use crate::music::Modules;
 use crate::music::MusicTrack;
-use crate::sound::Hum;
 use crate::sound::SoundControls;
 use crate::sound::SoundMode;
-use crate::sound::Tone;
-use rodio::Decoder;
-use rodio::DeviceSinkBuilder;
-use rodio::MixerDeviceSink;
 use rodio::Player;
 use rodio::Source;
-use rodio::source::Buffered;
+use smearor_commons_audio::AudioSink;
+use smearor_commons_audio::Cue;
+use smearor_commons_audio::ModSource;
+use smearor_commons_audio::PitchFactor;
+use smearor_commons_audio::Score;
+use smearor_commons_noise::Splitmix64;
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::fs::File;
-use std::io::BufReader;
-use std::io::Cursor;
-use std::io::Read;
-use std::io::Seek;
 use std::path::Path;
 use std::rc::Rc;
-use tracing::warn;
 
 /// File name of the wakka-a cue - the open mouth half.
 const WAKKA_A_SAMPLE: &str = "wakka-a.flac";
@@ -41,41 +34,71 @@ const EXTRA_LIFE_SAMPLE: &str = "extra-life.flac";
 const CLEARED_SAMPLE: &str = "level-cleared.flac";
 /// File name of the game-over jingle.
 const GAME_OVER_SAMPLE: &str = "game-over.flac";
-/// The embedded CC0 samples - decoded once at start; dropping a
-/// `.flac` of the same name into `assets/sounds` arms a cue.
-const EMBEDDED: &[(&str, &[u8])] = &[];
+/// The embedded score specs - `assets/sounds/*.toml` overrides
+/// them file-wise, like `*.flac` overrides the cue samples.
+const EMBEDDED: &[(&str, &[u8])] = &[
+    ("wakka-a-synth.toml", include_bytes!("../../assets/sounds/wakka-a-synth.toml")),
+    ("wakka-a-chip.toml", include_bytes!("../../assets/sounds/wakka-a-chip.toml")),
+    ("wakka-b-synth.toml", include_bytes!("../../assets/sounds/wakka-b-synth.toml")),
+    ("wakka-b-chip.toml", include_bytes!("../../assets/sounds/wakka-b-chip.toml")),
+    ("energizer-synth.toml", include_bytes!("../../assets/sounds/energizer-synth.toml")),
+    ("energizer-chip.toml", include_bytes!("../../assets/sounds/energizer-chip.toml")),
+    ("ghost-synth.toml", include_bytes!("../../assets/sounds/ghost-synth.toml")),
+    ("ghost-chip.toml", include_bytes!("../../assets/sounds/ghost-chip.toml")),
+    ("death-synth.toml", include_bytes!("../../assets/sounds/death-synth.toml")),
+    ("death-chip.toml", include_bytes!("../../assets/sounds/death-chip.toml")),
+    ("extra-life-synth.toml", include_bytes!("../../assets/sounds/extra-life-synth.toml")),
+    ("extra-life-chip.toml", include_bytes!("../../assets/sounds/extra-life-chip.toml")),
+    ("level-cleared-synth.toml", include_bytes!("../../assets/sounds/level-cleared-synth.toml")),
+    ("level-cleared-chip.toml", include_bytes!("../../assets/sounds/level-cleared-chip.toml")),
+    ("game-over-synth.toml", include_bytes!("../../assets/sounds/game-over-synth.toml")),
+    ("game-over-chip.toml", include_bytes!("../../assets/sounds/game-over-chip.toml")),
+];
 
-/// A decoded cue, buffered for cheap replays - cloning reuses the
-/// decoded samples.
-type Cue = Buffered<Decoder<Box<dyn ReadSeek>>>;
+/// One cue's voices - the decoded sample plus the synthesizer and
+/// chiptune scores the mode toggle picks between.
+struct Voices {
+    /// The decoded sample - `None` keeps the synthesized voices.
+    sample: Option<Cue>,
+    /// The `*-synth.toml` score.
+    synth: Option<Score>,
+    /// The `*-chip.toml` score.
+    chip: Option<Score>,
+}
 
-/// Anything `Read + Seek` - the embedded `&'static [u8]` cursor
-/// and the `--assets` file reader share the decoder type through
-/// this trait object.
-trait ReadSeek: Read + Seek + Send + Sync + 'static {}
-impl<T: Read + Seek + Send + Sync + 'static> ReadSeek for T {}
+impl Voices {
+    /// Loads all three voices of `stem` - the sample file and the
+    /// two score specs, each assets-dir over embedded.
+    fn load(assets: Option<&Path>, stem: &str, sample: &str, embedded: &[(&'static str, &'static [u8])]) -> Self {
+        Self {
+            sample: Cue::load(assets, sample, embedded),
+            synth: Score::load(assets, &format!("{stem}-synth"), embedded),
+            chip: Score::load(assets, &format!("{stem}-chip"), embedded),
+        }
+    }
+}
 
 /// The stream every cue plays through - `None` cues fall back to
 /// their synthesized tone, a `None` sink stays silent.
 pub struct Sounds {
     /// The shared mixer the cues and the track player feed.
-    sink: MixerDeviceSink,
-    /// The wakka-a sample - the open mouth half.
-    wakka_a: Option<Cue>,
-    /// The wakka-b sample - the closing mouth half.
-    wakka_b: Option<Cue>,
-    /// The energizer sample.
-    energizer: Option<Cue>,
-    /// The ghost-gulp sample.
-    ghost: Option<Cue>,
-    /// The death sample.
-    death: Option<Cue>,
-    /// The extra-life jingle sample.
-    extra_life: Option<Cue>,
-    /// The level-cleared jingle sample.
-    cleared: Option<Cue>,
-    /// The game-over jingle sample.
-    game_over: Option<Cue>,
+    sink: AudioSink,
+    /// The wakka-a voices - the open mouth half.
+    wakka_a: Voices,
+    /// The wakka-b voices - the closing mouth half.
+    wakka_b: Voices,
+    /// The energizer voices.
+    energizer: Voices,
+    /// The ghost-gulp voices.
+    ghost: Voices,
+    /// The death voices.
+    death: Voices,
+    /// The extra-life jingle voices.
+    extra_life: Voices,
+    /// The level-cleared jingle voices.
+    cleared: Voices,
+    /// The game-over jingle voices.
+    game_over: Voices,
     /// The decoded tracker modules for the three music tracks.
     modules: Modules,
     /// The running track player - swapped on phase changes, held
@@ -89,51 +112,39 @@ pub struct Sounds {
     /// The ghost-chain's pitch step - `EnergizerEaten` resets it,
     /// every gulp raises the chime.
     chain_step: Cell<u32>,
-    /// The keep-alive player - an inaudible tone holds the mixer
-    /// stream open, so idle-suspend never swallows a cue's first
-    /// seconds. Held, not detached, so it outlives `Sounds`.
-    _keep_alive: Player,
     /// The shared sound-tab cells.
     controls: Rc<SoundControls>,
+    /// Per-play score `Param` sampler.
+    rng: RefCell<Splitmix64>,
 }
 
 impl Sounds {
-    /// Opens the default audio sink and decodes the cues and the
-    /// tracker modules - `--assets` files win over the embedded
-    /// samples, embedded wins over the synthesizer. The title
-    /// music starts right away. `None` when there is no output
-    /// device; the game stays silent then.
+    /// Opens the default audio sink and decodes the cues, the
+    /// score specs and the tracker modules - `--assets` files win
+    /// over the embedded variants, embedded wins over silence. The
+    /// title music starts right away. `None` when there is no
+    /// output device; the game stays silent then.
     pub fn open(assets: Option<&Path>, controls: Rc<SoundControls>) -> Option<Self> {
-        match DeviceSinkBuilder::open_default_sink() {
-            Ok(sink) => {
-                let keep_alive = Player::connect_new(sink.mixer());
-                keep_alive.append(Hum::new());
-                let sounds = Self {
-                    sink,
-                    wakka_a: load(assets, WAKKA_A_SAMPLE),
-                    wakka_b: load(assets, WAKKA_B_SAMPLE),
-                    energizer: load(assets, ENERGIZER_SAMPLE),
-                    ghost: load(assets, GHOST_SAMPLE),
-                    death: load(assets, DEATH_SAMPLE),
-                    extra_life: load(assets, EXTRA_LIFE_SAMPLE),
-                    cleared: load(assets, CLEARED_SAMPLE),
-                    game_over: load(assets, GAME_OVER_SAMPLE),
-                    modules: Modules::decode(),
-                    music_player: RefCell::new(None),
-                    music_track: Cell::new(None),
-                    wakka_phase: Cell::new(false),
-                    chain_step: Cell::new(0),
-                    _keep_alive: keep_alive,
-                    controls,
-                };
-                sounds.set_music(MusicTrack::Title);
-                Some(sounds)
-            }
-            Err(error) => {
-                warn!(%error, "no audio device - sound cues stay silent");
-                None
-            }
-        }
+        let sounds = Self {
+            sink: AudioSink::open()?,
+            wakka_a: Voices::load(assets, "wakka-a", WAKKA_A_SAMPLE, EMBEDDED),
+            wakka_b: Voices::load(assets, "wakka-b", WAKKA_B_SAMPLE, EMBEDDED),
+            energizer: Voices::load(assets, "energizer", ENERGIZER_SAMPLE, EMBEDDED),
+            ghost: Voices::load(assets, "ghost", GHOST_SAMPLE, EMBEDDED),
+            death: Voices::load(assets, "death", DEATH_SAMPLE, EMBEDDED),
+            extra_life: Voices::load(assets, "extra-life", EXTRA_LIFE_SAMPLE, EMBEDDED),
+            cleared: Voices::load(assets, "level-cleared", CLEARED_SAMPLE, EMBEDDED),
+            game_over: Voices::load(assets, "game-over", GAME_OVER_SAMPLE, EMBEDDED),
+            modules: Modules::decode(),
+            music_player: RefCell::new(None),
+            music_track: Cell::new(None),
+            wakka_phase: Cell::new(false),
+            chain_step: Cell::new(0),
+            controls,
+            rng: RefCell::new(Splitmix64::random()),
+        };
+        sounds.set_music(MusicTrack::Title);
+        Some(sounds)
     }
 
     /// The game phase asks for `track` - a repeat request is a
@@ -182,143 +193,69 @@ impl Sounds {
     /// mouth opening and closing.
     pub fn dot(&self) {
         let phase = self.wakka_phase.replace(!self.wakka_phase.get());
-        let (high, sample) = if phase { (520.0, &self.wakka_a) } else { (390.0, &self.wakka_b) };
-        let synth = || Tone::new(high, 55, 30.0).sliding(3.0).amplify(0.5);
-        let chip = || Tone::chip(high * 0.45, 45, 30.0, 4.0).amplify(0.5);
-        self.voice(sample, synth, chip, 0.7);
+        let voices = if phase { &self.wakka_a } else { &self.wakka_b };
+        self.voice(voices, 0.7, PitchFactor::ONE);
     }
 
     /// An energizer: the power-up chord - and the ghost chain's
     /// pitch ladder resets to its first rung.
     pub fn energizer(&self) {
         self.chain_step.set(0);
-        let synth = || Tone::new(392.0, 90, 50.0).mix(Tone::new(523.0, 140, 60.0).delayed(90)).amplify(0.55);
-        let chip = || {
-            Tone::chip(392.0, 60, 50.0, 0.0)
-                .mix(Tone::chip(523.0, 60, 50.0, 0.0).delayed(60))
-                .mix(Tone::chip(784.0, 120, 60.0, 0.0).delayed(120))
-                .amplify(0.45)
-        };
-        self.voice(&self.energizer, synth, chip, 0.7);
+        self.voice(&self.energizer, 0.7, PitchFactor::ONE);
     }
 
     /// A frightened ghost gulped: a bright two-note chime whose
-    /// pitch climbs the chain's ladder - 200, 400, 800, 1600.
+    /// pitch climbs the chain's ladder - `1.25` per gulp.
     pub fn ghost_eaten(&self) {
         let step = self.chain_step.get();
         self.chain_step.set((step + 1).min(4));
-        let pitch = 660.0 * 1.25f32.powi(step as i32);
-        let synth = move || Tone::new(pitch, 80, 45.0).mix(Tone::new(pitch * 1.5, 120, 55.0).delayed(80)).amplify(0.55);
-        let chip = move || {
-            Tone::chip(pitch, 50, 45.0, 0.0)
-                .mix(Tone::chip(pitch * 1.5, 90, 55.0, 0.0).delayed(50))
-                .amplify(0.45)
-        };
-        self.voice(&self.ghost, synth, chip, 0.75);
+        self.voice(&self.ghost, 0.75, PitchFactor::new(1.25f32.powi(step as i32)));
     }
 
     /// Pacman caught: the long slide down - the classic deflate.
     pub fn pacman_caught(&self) {
         self.chain_step.set(0);
-        let synth = || Tone::new(620.0, 1100, 800.0).sliding(3.2).amplify(0.5);
-        let chip = || Tone::chip(310.0, 1000, 750.0, 3.2).amplify(0.45);
-        self.voice(&self.death, synth, chip, 0.8);
+        self.voice(&self.death, 0.8, PitchFactor::ONE);
     }
 
     /// An extra life: the little fanfare.
     pub fn extra_life(&self) {
-        let synth = || {
-            Tone::new(523.0, 90, 60.0)
-                .mix(Tone::new(659.0, 90, 60.0).delayed(90))
-                .mix(Tone::new(784.0, 160, 70.0).delayed(180))
-                .amplify(0.5)
-        };
-        let chip = || {
-            Tone::chip(523.0, 60, 50.0, 0.0)
-                .mix(Tone::chip(659.0, 60, 50.0, 0.0).delayed(60))
-                .mix(Tone::chip(784.0, 60, 50.0, 0.0).delayed(120))
-                .mix(Tone::chip(1047.0, 140, 60.0, 0.0).delayed(180))
-                .amplify(0.4)
-        };
-        self.voice(&self.extra_life, synth, chip, 0.7);
+        self.voice(&self.extra_life, 0.7, PitchFactor::ONE);
     }
 
     /// The board cleared: a triumphant rising jingle.
     pub fn level_cleared(&self) {
-        let synth = || {
-            Tone::new(523.0, 90, 70.0)
-                .mix(Tone::new(659.0, 90, 70.0).delayed(90))
-                .mix(Tone::new(1047.0, 200, 90.0).delayed(180))
-                .amplify(0.55)
-        };
-        let chip = || {
-            Tone::chip(523.0, 70, 60.0, 0.0)
-                .mix(Tone::chip(659.0, 70, 60.0, 0.0).delayed(70))
-                .mix(Tone::chip(784.0, 70, 60.0, 0.0).delayed(140))
-                .mix(Tone::chip(1568.0, 200, 80.0, 0.0).delayed(210))
-                .amplify(0.45)
-        };
-        self.voice(&self.cleared, synth, chip, 0.75);
+        self.voice(&self.cleared, 0.75, PitchFactor::ONE);
     }
 
     /// The run spent its last life: the low closing jingle.
     pub fn game_over(&self) {
         self.chain_step.set(0);
-        let synth = || {
-            Tone::new(392.0, 140, 90.0)
-                .mix(Tone::new(311.0, 140, 90.0).delayed(140))
-                .mix(Tone::new(262.0, 260, 110.0).delayed(280))
-                .amplify(0.5)
-        };
-        let chip = || {
-            Tone::chip(392.0, 100, 70.0, 0.0)
-                .mix(Tone::chip(311.0, 100, 70.0, 0.0).delayed(100))
-                .mix(Tone::chip(262.0, 220, 90.0, 0.0).delayed(200))
-                .amplify(0.4)
-        };
-        self.voice(&self.game_over, synth, chip, 0.75);
+        self.voice(&self.game_over, 0.75, PitchFactor::ONE);
     }
 
-    /// Plays `cue` or one of the synthesized voices at `gain`
-    /// times the effects slider - `mixer.add` queues the source
-    /// onto the always-open stream, so dense dot runs never drop
-    /// a wakka.
-    fn voice<S, C>(&self, cue: &Option<Cue>, synth: impl Fn() -> S, chip: impl Fn() -> C, gain: f32)
-    where
-        S: Source + Send + 'static,
-        C: Source + Send + 'static,
-    {
+    /// Plays `voices` - the sample at `gain` times the effects
+    /// slider, the scores at their own mix levels (samples and
+    /// scores carry their designed loudness separately).
+    fn voice(&self, voices: &Voices, gain: f32, transpose: PitchFactor) {
         if !self.controls.enabled.get() {
             return;
         }
-        let volume = gain * self.controls.sfx_volume.get().as_f64() as f32;
-        match (self.controls.mode.get(), cue) {
-            (SoundMode::Samples, Some(cue)) => self.sink.mixer().add(cue.clone().amplify(volume)),
-            (SoundMode::Chiptune, _) => self.sink.mixer().add(chip()),
-            _ => self.sink.mixer().add(synth()),
+        match (self.controls.mode.get(), &voices.sample) {
+            (SoundMode::Samples, Some(cue)) => self
+                .sink
+                .mixer()
+                .add(cue.clone().amplify(gain * self.controls.sfx_volume.get().as_f64() as f32)),
+            (SoundMode::Chiptune, _) => self.play_score(&voices.chip, transpose),
+            _ => self.play_score(&voices.synth, transpose),
         }
     }
-}
 
-/// Decodes `assets/name` - the file wins over the embedded sample
-/// of the same name; missing files yield `None` and the cue plays
-/// its synthesized voice.
-fn load(assets: Option<&Path>, name: &str) -> Option<Cue> {
-    if let Some(path) = assets.map(|dir| dir.join(name))
-        && path.exists()
-    {
-        match File::open(&path)
-            .ok()
-            .and_then(|file| Decoder::new(Box::new(BufReader::new(file)) as Box<dyn ReadSeek>).ok())
-        {
-            Some(decoder) => return Some(decoder.buffered()),
-            None => warn!(path = %path.display(), "sound cue undecodable - embedded fallback"),
+    /// Queues `score`'s freshly rendered chord at `transpose`
+    /// pitch scale - `Param` ranges are sampled per play.
+    fn play_score(&self, score: &Option<Score>, transpose: PitchFactor) {
+        if let Some(score) = score {
+            self.sink.mixer().add(score.chord_transposed(&mut self.rng.borrow_mut(), transpose));
         }
     }
-    EMBEDDED.iter().find(|(n, _)| *n == name).and_then(|(_, bytes)| {
-        Decoder::new(Box::new(Cursor::new(bytes)) as Box<dyn ReadSeek>)
-            .map(|decoder| decoder.buffered())
-            .map_err(|error| warn!(%error, name, "embedded sound cue undecodable"))
-            .ok()
-    })
 }

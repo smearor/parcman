@@ -1,8 +1,8 @@
 //! [`Modules`] - the decoded tracker modules, one per track.
 
 use crate::music::MusicTrack;
-use tracing::warn;
-use xmrs::core::module::Module;
+use smearor_commons_audio::Module;
+use smearor_commons_audio::decode_module;
 
 /// The decoded modules, one per [`MusicTrack`] - `None` where the
 /// embedded bytes failed to parse.
@@ -13,14 +13,11 @@ impl Modules {
     /// module a `'static` address so any number of
     /// [`ModSource`]s can borrow it without self-reference games.
     ///
-    /// [`ModSource`]: crate::music::ModSource
+    /// [`ModSource`]: smearor_commons_audio::ModSource
     pub fn decode() -> Self {
         Self(std::array::from_fn(|index| {
             let track = MusicTrack::ALL[index];
-            Module::load(track.bytes())
-                .map(|module| Box::leak(Box::new(module)) as &'static Module)
-                .map_err(|error| warn!(%error, ?track, "music module undecodable - track stays silent"))
-                .ok()
+            decode_module(track.bytes())
         }))
     }
 

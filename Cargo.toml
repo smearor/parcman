@@ -19,12 +19,14 @@ parcman-tangibles = { path = "crates/tangibles" }
 parcman-gtk = { path = "crates/gtk" }
 # smearor workspace crates
 floating-board = { git = "https://github.com/smearor/floating-board-rs.git" }
+smearor-commons-audio = { git = "https://github.com/smearor/smearor-commons.git", features = ["xmrs", "toml"] }
 smearor-commons-buffer = { git = "https://github.com/smearor/smearor-commons.git", features = ["image", "gtk4"] }
 smearor-commons-color = { git = "https://github.com/smearor/smearor-commons.git", features = ["cairo", "gtk4"] }
 smearor-commons-drawing = { git = "https://github.com/smearor/smearor-commons.git", features = ["cairo", "gtk4"] }
 smearor-commons-font = { git = "https://github.com/smearor/smearor-commons.git", features = ["fontconfig"] }
 smearor-commons-geometry = { git = "https://github.com/smearor/smearor-commons.git" }
 smearor-commons-i18n = { git = "https://github.com/smearor/smearor-commons.git" }
+smearor-commons-noise = { git = "https://github.com/smearor/smearor-commons.git" }
 smearor-commons-layer = { git = "https://github.com/smearor/smearor-commons.git", features = ["gtk4-layer-shell"] }
 smearor-commons-physics = { git = "https://github.com/smearor/smearor-commons.git", features = ["timing"] }
 smearor-commons-input = { git = "https://github.com/smearor/smearor-commons.git", features = ["gtk4"] }
@@ -57,8 +59,6 @@ clap = { version = "4", features = ["derive"] }
 # i18n
 # audio
 rodio = "0.23.0"
-xmrs = "0.15"
-xmrsplayer = "0.15"
 
 [profile.dev]
 opt-level = 0
