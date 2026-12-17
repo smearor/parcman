@@ -30,6 +30,7 @@ smearor-commons-physics = { git = "https://github.com/smearor/smearor-commons.gi
 smearor-commons-input = { git = "https://github.com/smearor/smearor-commons.git", features = ["gtk4"] }
 smearor-commons-timing = { git = "https://github.com/smearor/smearor-commons.git" }
 smearor-commons-xdg = { git = "https://github.com/smearor/smearor-commons.git", features = ["serde_json"] }
+metropolis = { git = "https://github.com/smearor/metropolis-rs", features = ["core"] }
 tangible-objects-client = { git = "https://github.com/smearor/tangible-objects-rs.git" }
 tangible-objects-model = { git = "https://github.com/smearor/tangible-objects-rs.git" }
 # core
@@ -66,7 +67,3 @@ opt-level = 0
 opt-level = 3
 lto = true
 strip = "symbols"
-
-
-
-

@@ -11,7 +11,6 @@
 //! [`FloatingBoard`]: floating_board::FloatingBoard
 //! [`CachedScene`]: smearor_commons_drawing::CachedScene
 
-mod fonts;
 mod gui_options;
 mod i18n;
 mod input_mode;

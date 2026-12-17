@@ -164,7 +164,7 @@ impl Scene {
         }
 
         // Metropolis everywhere - board text and card widgets.
-        crate::fonts::install();
+        metropolis::METROPOLIS.install_app("parcman");
 
         // The window needs a transparent background while the
         // backdrop alpha is below 1 - an opaque theme background
