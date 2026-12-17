@@ -1,0 +1,16 @@
+name = "ghost"
+description = "Synthesizer ghost gulp - two-note chime, transposed up the chain ladder"
+gain = 0.55
+
+[[notes]]
+wave = "sine"
+freq = 660.0
+length_ms = 80
+decay_ms = 45
+
+[[notes]]
+wave = "sine"
+freq = 990.0
+length_ms = 120
+decay_ms = 55
+delay_ms = 80

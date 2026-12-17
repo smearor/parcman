@@ -1,0 +1,10 @@
+name = "wakka-a-chip"
+description = "Chiptune wakka - the open-mouth blip"
+gain = 0.5
+
+[[notes]]
+wave = "square"
+freq = { min = 225.0, max = 245.0 }
+length_ms = 45
+decay_ms = 30
+slide = 4.0

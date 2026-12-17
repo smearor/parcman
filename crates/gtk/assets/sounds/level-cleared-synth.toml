@@ -1,0 +1,23 @@
+name = "level-cleared"
+description = "Synthesizer cleared jingle - triumphant rise"
+gain = 0.55
+
+[[notes]]
+wave = "sine"
+freq = 523.0
+length_ms = 90
+decay_ms = 70
+
+[[notes]]
+wave = "sine"
+freq = 659.0
+length_ms = 90
+decay_ms = 70
+delay_ms = 90
+
+[[notes]]
+wave = "sine"
+freq = 1047.0
+length_ms = 200
+decay_ms = 90
+delay_ms = 180

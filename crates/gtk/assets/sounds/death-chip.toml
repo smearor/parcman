@@ -1,0 +1,10 @@
+name = "death-chip"
+description = "Chiptune caught - the square deflate"
+gain = 0.45
+
+[[notes]]
+wave = "square"
+freq = 310.0
+length_ms = 1000
+decay_ms = 750
+slide = 3.2

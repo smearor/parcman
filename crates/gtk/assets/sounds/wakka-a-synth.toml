@@ -1,0 +1,10 @@
+name = "wakka-a"
+description = "Synthesizer wakka - the open-mouth chirp"
+gain = 0.5
+
+[[notes]]
+wave = "sine"
+freq = { min = 500.0, max = 540.0 }
+length_ms = 55
+decay_ms = 30
+slide = 3.0

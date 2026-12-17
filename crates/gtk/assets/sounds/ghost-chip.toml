@@ -1,0 +1,16 @@
+name = "ghost-chip"
+description = "Chiptune ghost gulp - two-note blip, transposed up the chain ladder"
+gain = 0.45
+
+[[notes]]
+wave = "square"
+freq = 660.0
+length_ms = 50
+decay_ms = 45
+
+[[notes]]
+wave = "square"
+freq = 990.0
+length_ms = 90
+decay_ms = 55
+delay_ms = 50

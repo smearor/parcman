@@ -1,0 +1,16 @@
+name = "energizer"
+description = "Synthesizer power-up chord"
+gain = 0.55
+
+[[notes]]
+wave = "sine"
+freq = 392.0
+length_ms = 90
+decay_ms = 50
+
+[[notes]]
+wave = "sine"
+freq = 523.0
+length_ms = 140
+decay_ms = 60
+delay_ms = 90

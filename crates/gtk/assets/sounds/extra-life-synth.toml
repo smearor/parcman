@@ -1,0 +1,23 @@
+name = "extra-life"
+description = "Synthesizer extra-life fanfare"
+gain = 0.5
+
+[[notes]]
+wave = "sine"
+freq = 523.0
+length_ms = 90
+decay_ms = 60
+
+[[notes]]
+wave = "sine"
+freq = 659.0
+length_ms = 90
+decay_ms = 60
+delay_ms = 90
+
+[[notes]]
+wave = "sine"
+freq = 784.0
+length_ms = 160
+decay_ms = 70
+delay_ms = 180

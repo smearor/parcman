@@ -1,0 +1,23 @@
+name = "game-over-chip"
+description = "Chiptune game-over jingle - the low close"
+gain = 0.4
+
+[[notes]]
+wave = "square"
+freq = 392.0
+length_ms = 100
+decay_ms = 70
+
+[[notes]]
+wave = "square"
+freq = 311.0
+length_ms = 100
+decay_ms = 70
+delay_ms = 100
+
+[[notes]]
+wave = "square"
+freq = 262.0
+length_ms = 220
+decay_ms = 90
+delay_ms = 200

@@ -1,0 +1,30 @@
+name = "level-cleared-chip"
+description = "Chiptune cleared jingle - triumphant arpeggio"
+gain = 0.45
+
+[[notes]]
+wave = "square"
+freq = 523.0
+length_ms = 70
+decay_ms = 60
+
+[[notes]]
+wave = "square"
+freq = 659.0
+length_ms = 70
+decay_ms = 60
+delay_ms = 70
+
+[[notes]]
+wave = "square"
+freq = 784.0
+length_ms = 70
+decay_ms = 60
+delay_ms = 140
+
+[[notes]]
+wave = "square"
+freq = 1568.0
+length_ms = 200
+decay_ms = 80
+delay_ms = 210
