@@ -332,6 +332,8 @@ fn append_title_screen(target: &mut CairoTarget, stashed: &Stashed) {
     let arc_at = title.find("ARC").unwrap_or(usize::MAX);
     let hull = smearor_color(AccentColor::SelectiveYellow);
     let arc = smearor_color(AccentColor::CelestialBlue);
+    // The ARC breathes at the ready banner's rate, +/- 10%.
+    let pulse = 1.0 + 0.10 * (anim * 6.0).sin();
     append_curved_text_in(
         target,
         &title,
@@ -340,10 +342,13 @@ fn append_title_screen(target: &mut CairoTarget, stashed: &Stashed) {
             radius: board * 0.8,
             at,
         },
-        Distance::new(board * 0.14),
+        Distance::new(board * 0.21),
         1.0,
         "Sniglet",
-        |i| if (arc_at..arc_at + 3).contains(&i) { arc } else { hull },
+        (
+            |i| if (arc_at..arc_at + 3).contains(&i) { arc } else { hull },
+            |i| if (arc_at..arc_at + 3).contains(&i) { pulse } else { 1.0 },
+        ),
     );
     // The inner ring in the labyrinth face - the carousel items
     // keep their scoreboard inks but size as board fractions here,
@@ -360,7 +365,7 @@ fn append_title_screen(target: &mut CairoTarget, stashed: &Stashed) {
         CarouselItem { size: 0.075, ..record },
     ];
     let item = &items[(anim / ITEM_SECONDS) as usize % items.len()];
-    // The hint breathes at the ready banner's rate, +/- 10%.
+    // The ring breathes at the ready banner's rate, +/- 10%.
     let pulse = 1.0 + 0.10 * (anim * 6.0).sin();
     append_curved_text_in(
         target,
@@ -373,7 +378,7 @@ fn append_title_screen(target: &mut CairoTarget, stashed: &Stashed) {
         Distance::new(board * item.size * pulse),
         1.0,
         "Bungee Outline",
-        item.color_at(),
+        (item.color_at(), |_| 1.0),
     );
 }
 

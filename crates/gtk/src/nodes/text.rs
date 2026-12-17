@@ -58,11 +58,13 @@ pub(crate) fn append_curved_text(
     alpha: f64,
     color_at: impl Fn(usize) -> Color<f64>,
 ) {
-    curved_text(target, text, ring, size, alpha, ("Sniglet", FontWeight::Bold), color_at);
+    curved_text(target, text, ring, size, alpha, ("Sniglet", FontWeight::Bold), (color_at, |_| 1.0));
 }
 
 /// `append_curved_text` in `family` (regular weight) instead of
-/// Sniglet - the title screen's hint ring rides on Bungee Outline.
+/// Sniglet - the title screen's rings ride on it. `glyph_at` pairs
+/// each character's ink with its size factor (the wordmark's ARC
+/// pulses).
 pub(crate) fn append_curved_text_in(
     target: &mut CairoTarget,
     text: &str,
@@ -70,9 +72,9 @@ pub(crate) fn append_curved_text_in(
     size: Distance<Pixels>,
     alpha: f64,
     family: &str,
-    color_at: impl Fn(usize) -> Color<f64>,
+    glyph_at: (impl Fn(usize) -> Color<f64>, impl Fn(usize) -> f64),
 ) {
-    curved_text(target, text, ring, size, alpha, (family, FontWeight::Normal), color_at);
+    curved_text(target, text, ring, size, alpha, (family, FontWeight::Normal), glyph_at);
 }
 
 /// The shared body of the curved-text painters.
@@ -83,8 +85,9 @@ fn curved_text(
     size: Distance<Pixels>,
     alpha: f64,
     face: (&str, FontWeight),
-    color_at: impl Fn(usize) -> Color<f64>,
+    glyph_at: (impl Fn(usize) -> Color<f64>, impl Fn(usize) -> f64),
 ) {
+    let (color_at, size_at) = &glyph_at;
     let TextRing { center, radius, at } = ring;
     let spacing = size.as_f64() * 0.08;
     let chars: Vec<String> = text.chars().map(|ch| ch.to_string()).collect();
@@ -104,6 +107,7 @@ fn curved_text(
         ctx.save().ok();
         ctx.translate(pos.x, pos.y);
         ctx.rotate(angle + FRAC_PI_2);
+        ctx.set_font_size(size.as_f64() * size_at(index));
         glyph_path(ctx, ch);
         Board::BACKDROP.apply_alpha(ctx, Alpha::new(alpha * 0.9));
         ctx.stroke_preserve().ok();
