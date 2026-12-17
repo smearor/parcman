@@ -225,7 +225,7 @@ pub(crate) fn append_joy(target: &mut CairoTarget, stashed: &Stashed) {
 /// a white eyeball with the pupil glancing along `heading` and a
 /// blush cheek. `joy > 0` closes the eye to a happy wink arc and
 /// pulls the blush rosy.
-fn append_face(target: &mut CairoTarget, center: Vec2<Pixels>, radius: f64, heading: RotationRad, joy: Fraction, alpha: Alpha) {
+pub(crate) fn append_face(target: &mut CairoTarget, center: Vec2<Pixels>, radius: f64, heading: RotationRad, joy: Fraction, alpha: Alpha) {
     let polar = |distance: f64, angle: RotationRad| center + Vec2::<Pixels>::from_polar(distance, angle);
     let eye = polar(radius * 0.42, heading - RotationRad::new(0.85));
     if joy > Fraction::ZERO {

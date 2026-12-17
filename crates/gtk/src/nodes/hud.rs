@@ -24,7 +24,10 @@ use crate::palette::Board;
 use cairo::FillRule;
 use parcman_model::AccentColor;
 use parcman_model::Arena;
+use parcman_model::Fraction;
 use parcman_model::GamePhase;
+use parcman_model::GhostKind;
+use parcman_model::GhostMode;
 use smearor_commons_color::Alpha;
 use smearor_commons_color::Color;
 use smearor_commons_drawing::CairoTarget;
@@ -36,6 +39,7 @@ use smearor_commons_i18n::fl;
 use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
+use std::time::Duration;
 
 /// The text ring radius - the annulus' middle circle.
 fn text_radius(arena: &Arena) -> f64 {
@@ -380,6 +384,51 @@ fn append_title_screen(target: &mut CairoTarget, stashed: &Stashed) {
         "Bungee Outline",
         (item.color_at(), |_| 1.0),
     );
+    append_chase(target, stashed, board);
+}
+
+/// The third ring: pacman chases a ghost around the rim, between
+/// the wordmark and the hint ring - his own orbit, running against
+/// the texts' spin. The gap between them breathes: he closes in,
+/// falls back, never quite catches him.
+fn append_chase(target: &mut CairoTarget, stashed: &Stashed, board: f64) {
+    let arena = &stashed.arena;
+    let center = arena.center();
+    let anim = stashed.snapshot.anim.as_secs_f64();
+    let radius = board * 0.65;
+    let fig = board * 0.032;
+    // Counter-rotation: ahead is the decreasing angle.
+    let travel = anim * -1.1;
+    let gap = 0.32 + 0.18 * (anim * 0.8).sin();
+    let heading = |theta: f64| RotationRad::new(theta - FRAC_PI_2);
+    // The ghost - painted by the real ghost pipeline on a pose
+    // fabricated for the spot on the ring.
+    let ghost_theta = travel;
+    let ghost = parcman_engine::GhostPose {
+        kind: GhostKind::Pinky,
+        position: center + Vec2::<Pixels>::from_polar(radius, RotationRad::new(ghost_theta)),
+        heading: heading(ghost_theta),
+        mode: GhostMode::Scatter,
+        radius: Distance::new(fig),
+        frightened_left: Duration::from_secs(60),
+        in_house: false,
+        alpha: Alpha::OPAQUE,
+        wind: Vec2::ZERO,
+        spin: Fraction::ZERO,
+        held: false,
+    };
+    crate::nodes::ghost::append_ghost(target, &ghost, stashed.snapshot.anim, false, arena, stashed.maze.as_ref());
+    // Pacman trails the gap behind - chomping as he runs.
+    let pac_theta = ghost_theta + gap;
+    let pac_pos = center + Vec2::<Pixels>::from_polar(radius, RotationRad::new(pac_theta));
+    let pac_heading = heading(pac_theta);
+    let openness = Fraction::new(0.55 + 0.4 * (anim * 9.0).sin().abs());
+    let half_mouth = RotationRad::new(openness.as_f64() * parcman_engine::MOUTH_MAX);
+    let ctx = target.context();
+    sector_path(ctx, pac_pos, Distance::new(fig), pac_heading + half_mouth, pac_heading - half_mouth + RotationRad::new(TAU));
+    smearor_color(AccentColor::SelectiveYellow).apply_rgba(ctx);
+    ctx.fill().ok();
+    crate::nodes::pacman::append_face(target, pac_pos, fig, pac_heading, Fraction::ZERO, Alpha::OPAQUE);
 }
 
 /// The intermission's trailing scoreboard - the demo pacman drags
